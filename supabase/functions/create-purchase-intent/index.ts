@@ -76,6 +76,43 @@ function toE164PH(raw: unknown): string {
     return '+' + digits
 }
 
+/**
+ * Hand a reserved ticket row back to the pool, COMPLETELY.
+ *
+ * Both failure paths used to do `.update({ status: 'available' })` and nothing
+ * else, which left the dead purchase_intent_id and the failed buyer's name and
+ * email sitting on a row that was now for sale again. The next buyer to claim it
+ * inherited those details, and because get_user_tickets matches a guest ticket on
+ * guest_email, the PREVIOUS almost-buyer saw a stranger's seat and live QR code
+ * in My Tickets.
+ *
+ * Incident 2026-11-21: 6 tickets on TRESPASSING, 3 wrong recipients, including
+ * two SVIP seats from a paid 5,030 order. 16 further poisoned rows were still
+ * unsold in the pool when it was found.
+ *
+ * Nulling purchase_intent_id is the load-bearing part -- populate_ticket_guest_info
+ * clears the guest fields exactly when it goes NULL. The explicit nulls below are
+ * belt and braces so this is correct even read on its own.
+ */
+async function releaseReservedTickets(admin: any, intentId: string) {
+    const { error } = await admin
+        .from('tickets')
+        .update({
+            status: 'available',
+            purchase_intent_id: null,
+            guest_email: null,
+            guest_name: null,
+            held_until: null,
+        })
+        .eq('purchase_intent_id', intentId)
+        .eq('status', 'reserved')
+    if (error) {
+        // Loud, because a half-released row is the bug this function exists to
+        // stop. The caller still returns its own refusal to the buyer.
+        console.error('releaseReservedTickets FAILED for intent', intentId, error)
+    }
+}
+
 serve(async (req) => {
     // Handle CORS preflight
     if (req.method === 'OPTIONS') {
@@ -1015,8 +1052,7 @@ serve(async (req) => {
             // sale through -- that is the exact failure it exists to prevent.
             if (claimError || !claim || (claim as any).ok !== true) {
                 await supabaseAdmin.from('purchase_intents').update({ status: 'failed' }).eq('id', intentId)
-                await supabaseAdmin.from('tickets').update({ status: 'available' })
-                    .eq('purchase_intent_id', intentId).eq('status', 'reserved')
+                await releaseReservedTickets(supabaseAdmin, intentId)
 
                 if (claimError) {
                     console.error('Tier capacity claim failed:', claimError)
@@ -1068,7 +1104,7 @@ serve(async (req) => {
 
             if (seatError) {
                 await supabaseAdmin.from('purchase_intents').update({ status: 'failed' }).eq('id', intentId)
-                await supabaseAdmin.from('tickets').update({ status: 'available' }).eq('purchase_intent_id', intentId).eq('status', 'reserved')
+                await releaseReservedTickets(supabaseAdmin, intentId)
                 console.error('Seat assignment error:', seatError)
                 const code = seatError.message?.includes('SEATS_EXPIRED') ? 'SEATS_EXPIRED'
                     : seatError.message?.includes('SEATS_UNAVAILABLE') ? 'SEATS_UNAVAILABLE'

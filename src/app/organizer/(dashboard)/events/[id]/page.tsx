@@ -200,6 +200,11 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
         Number((event as { ticket_price?: number | string | null }).ticket_price ?? 0) === 0
 
     const statusLinks = statusLinksResult.links ?? []
+    // Whether THIS viewer may mint a status link. Resolved server-side next to
+    // the links themselves, because the create form used to render for every
+    // viewer of this page and the database then refused scanners, finance seats
+    // and platform admins with an unexplained "Could not create link".
+    const canCreateStatusLinks = statusLinksResult.canCreate === true
     // Every public link on this page -- event link, QR, tagged links, status
     // pages -- is built from this. It used to be hardcoded to the platform
     // origin, so an organizer with a verified custom domain was handed
@@ -230,6 +235,7 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
 
             <EventDashboardTabs
                 statusLinks={statusLinks}
+                canCreateStatusLinks={canCreateStatusLinks}
                 baseUrl={baseUrl}
                 partnerId={partner.id}
                 commissionRate={commissionRate}

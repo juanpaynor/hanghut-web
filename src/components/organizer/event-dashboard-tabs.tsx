@@ -67,6 +67,7 @@ interface EventDashboardTabsProps {
     subscriptionsEnabled?: boolean
     merchEnabled?: boolean
     statusLinks?: StatusLink[]
+    canCreateStatusLinks?: boolean
     baseUrl?: string
 }
 
@@ -96,6 +97,7 @@ export function EventDashboardTabs({
     subscriptionsEnabled = false,
     merchEnabled = false,
     statusLinks = [],
+    canCreateStatusLinks = false,
     baseUrl = '',
 }: EventDashboardTabsProps) {
     // Registrations exist for ANY event with questions (auto-approve just skips
@@ -194,7 +196,12 @@ export function EventDashboardTabs({
                 {/* External events sell elsewhere, so there are no numbers of ours
                     worth sharing — the status page would read all zeroes. */}
                 {!event.is_external && (
-                    <StatusLinksManager eventId={eventId} baseUrl={baseUrl} initialLinks={statusLinks} />
+                    <StatusLinksManager
+                        eventId={eventId}
+                        baseUrl={baseUrl}
+                        initialLinks={statusLinks}
+                        canCreate={canCreateStatusLinks}
+                    />
                 )}
                 {/* On the overview rather than under Share, because the frame is
                     something the organizer SETS UP once while preparing the event,

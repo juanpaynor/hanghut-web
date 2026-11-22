@@ -22,6 +22,14 @@ interface Props {
     eventId: string
     baseUrl: string
     initialLinks: StatusLink[]
+    /**
+     * Whether THIS viewer may mint and manage links. Resolved server-side in
+     * getStatusLinks(), not guessed here. Before it existed, the create form
+     * rendered for every viewer of the event dashboard and the database refused
+     * scanners, finance seats and platform admins with a bare
+     * "Could not create link" -- indistinguishable from a broken feature.
+     */
+    canCreate: boolean
 }
 
 function relative(iso: string | null): string {
@@ -33,7 +41,7 @@ function relative(iso: string | null): string {
     return `${Math.floor(s / 86400)}d ago`
 }
 
-export function StatusLinksManager({ eventId, baseUrl, initialLinks }: Props) {
+export function StatusLinksManager({ eventId, baseUrl, initialLinks, canCreate }: Props) {
     const { toast } = useToast()
     const [links, setLinks] = useState<StatusLink[]>(initialLinks)
     const [label, setLabel] = useState('')
@@ -113,6 +121,14 @@ export function StatusLinksManager({ eventId, baseUrl, initialLinks }: Props) {
                 </div>
             </div>
 
+            {!canCreate && (
+                <p className="mt-5 rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
+                    Only the event owner or a manager can create these links. Ask them to send
+                    you one &mdash; anyone can open it, so you do not need an account or a team seat.
+                </p>
+            )}
+
+            {canCreate && (
             <div className="mt-5 rounded-xl border border-border bg-muted/30 p-4">
                 <Label htmlFor="status-link-label" className="text-sm font-medium">
                     Who is this for?
@@ -138,6 +154,7 @@ export function StatusLinksManager({ eventId, baseUrl, initialLinks }: Props) {
                     </Label>
                 </div>
             </div>
+            )}
 
             {live.length > 0 && (
                 <div className="mt-5 space-y-3">
@@ -174,6 +191,7 @@ export function StatusLinksManager({ eventId, baseUrl, initialLinks }: Props) {
                                 </div>
                             </div>
 
+                            {canCreate && (
                             <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                                 <div className="flex items-center gap-2.5">
                                     <Switch
@@ -211,6 +229,7 @@ export function StatusLinksManager({ eventId, baseUrl, initialLinks }: Props) {
                                     </AlertDialogContent>
                                 </AlertDialog>
                             </div>
+                            )}
                         </div>
                     ))}
                 </div>
@@ -218,7 +237,9 @@ export function StatusLinksManager({ eventId, baseUrl, initialLinks }: Props) {
 
             {live.length === 0 && (
                 <p className="mt-5 rounded-xl border border-dashed border-border p-5 text-center text-sm text-muted-foreground">
-                    No active links. Create one above to share this event&rsquo;s numbers.
+                    {canCreate
+                        ? 'No active links. Create one above to share this event\u2019s numbers.'
+                        : 'No active links for this event yet.'}
                 </p>
             )}
 
