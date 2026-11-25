@@ -27,7 +27,8 @@ import type Konva from 'konva'
 import { createClient } from '@/lib/supabase/client'
 import { recogniseScale } from '@/lib/seat-map/camera'
 import { Button } from '@/components/ui/button'
-import { Loader2, Minus, Plus, RotateCcw, ArrowLeft, Armchair, Map as MapIcon, List, Sparkles, Shuffle, ArrowRight } from 'lucide-react'
+import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
+import { Loader2, Minus, Plus, RotateCcw, ArrowLeft, Armchair, Map as MapIcon, List, Sparkles, Shuffle, ArrowRight, Check, Info } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
 import { sectionChannel } from '@/lib/seat-map/realtime'
@@ -47,6 +48,33 @@ interface MapTier {
     name: string
     price: number
     sort_order: number
+    /**
+     * WHAT THE BUYER IS PAYING THE PREMIUM FOR.
+     *
+     * Both have been on ticket_tiers for ages and the event page has always
+     * rendered them, but get_event_seat_geometry sent only id/name/price/
+     * sort_order -- so the moment a buyer opened the picker, every reason to
+     * choose the dearer tier disappeared. On TRESPASSING that meant SVIP asked
+     * for PHP 1,500 over GEN AD while showing nothing but "47 seats left".
+     *
+     * Added to BOTH RPCs on 2026-11-25 (get_event_seat_map too, so the app and
+     * web renderers do not drift again). Optional here because an older cached
+     * payload will not carry them.
+     */
+    description?: string | null
+    /** jsonb array of strings. Read through tierPerks(), never directly. */
+    perks?: unknown
+}
+
+/**
+ * perks is jsonb, so it is whatever the organizer's editor last wrote. Trust
+ * nothing: anything that is not a non-blank string is dropped rather than
+ * rendered as "[object Object]" next to a price.
+ */
+function tierPerks(tier: MapTier): string[] {
+    return Array.isArray(tier.perks)
+        ? tier.perks.filter((p): p is string => typeof p === 'string' && p.trim() !== '')
+        : []
 }
 
 interface MapSeat {
@@ -329,6 +357,31 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
         try { sessionStorage.setItem(`hh_party_${eventId}`, String(n)) } catch { /* noop */ }
     }, [eventId])
     const [viewMode, setViewMode] = useState<'map' | 'list'>('map')
+
+    /**
+     * Which legend tier is showing its "what you get" panel.
+     *
+     * HOVER NEEDS A CLOSE DELAY and a click does not. Moving the pointer from
+     * the chip into the panel crosses a few pixels of neither, and closing on
+     * that gap makes the panel impossible to read -- it vanishes the instant you
+     * reach for it. So leaving either surface schedules a close, and entering
+     * either one cancels it.
+     *
+     * Radix still owns tap, Escape and outside-click through onOpenChange; this
+     * only adds the mouse affordance on top.
+     */
+    const [openTierInfo, setOpenTierInfo] = useState<string | null>(null)
+    const tierInfoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const openTierInfoNow = useCallback((tierId: string) => {
+        if (tierInfoTimer.current) clearTimeout(tierInfoTimer.current)
+        setOpenTierInfo(tierId)
+    }, [])
+    const closeTierInfoSoon = useCallback(() => {
+        if (tierInfoTimer.current) clearTimeout(tierInfoTimer.current)
+        tierInfoTimer.current = setTimeout(() => setOpenTierInfo(null), 140)
+    }, [])
+    // A pending close must not fire into an unmounted component.
+    useEffect(() => () => { if (tierInfoTimer.current) clearTimeout(tierInfoTimer.current) }, [])
     const mapVisible = viewMode === 'map' || mapData?.selection_mode === 'pick'
     const [pendingSectionZoom, setPendingSectionZoom] = useState<MapSection | null>(null)
     // The section sheet. `result` = seats the server picked AND holds for us.
@@ -1658,18 +1711,91 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
                 </div>
             )}
 
-            {/* Price legend */}
+            {/* Price legend — and the one place a tier's pitch is told in full.
+                Each tier appears here EXACTLY ONCE, which is why the detail
+                belongs here rather than on the section rows: four SVIP sections
+                would otherwise repeat the same sentence four times, truncated.
+                A tier with nothing written stays a plain, non-interactive chip —
+                no empty popover to open and no affordance promising one. */}
             <div className="flex flex-wrap gap-x-4 gap-y-1.5 shrink-0">
                 {(legendTierIds
                     ? mapData.tiers.filter(t => legendTierIds.includes(t.id))
                     : mapData.tiers
-                ).map(tier => (
-                    <div key={tier.id} className="flex items-center gap-1.5 text-xs">
-                        <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: tierColors.get(tier.id) }} />
-                        <span className="font-medium">{tier.name}</span>
-                        <span className="text-muted-foreground">₱{Number(tier.price).toLocaleString()}</span>
-                    </div>
-                ))}
+                ).map(tier => {
+                    const perks = tierPerks(tier)
+                    const hasDetail = !!tier.description || perks.length > 0
+                    const swatch = (
+                        <>
+                            <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: tierColors.get(tier.id) }} />
+                            <span className="font-medium">{tier.name}</span>
+                            <span className="text-muted-foreground">₱{Number(tier.price).toLocaleString()}</span>
+                        </>
+                    )
+
+                    if (!hasDetail) {
+                        return (
+                            <div key={tier.id} className="flex items-center gap-1.5 text-xs">
+                                {swatch}
+                            </div>
+                        )
+                    }
+
+                    return (
+                        <Popover
+                            key={tier.id}
+                            open={openTierInfo === tier.id}
+                            onOpenChange={(o) => setOpenTierInfo(o ? tier.id : null)}
+                        >
+                            <PopoverTrigger asChild>
+                                {/* A real <button>, not a hover-only div: hover does
+                                    not exist on a phone, and most of this audience is
+                                    on one. Tap opens the same panel. */}
+                                <button
+                                    type="button"
+                                    onMouseEnter={() => openTierInfoNow(tier.id)}
+                                    onMouseLeave={closeTierInfoSoon}
+                                    aria-label={`What ${tier.name} includes`}
+                                    className="flex items-center gap-1.5 text-xs rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                    {swatch}
+                                    {/* The affordance. Without it nobody discovers the
+                                        panel exists, and an undiscovered panel is the
+                                        same as no panel. */}
+                                    <Info className="h-3 w-3 text-muted-foreground/70 shrink-0" />
+                                </button>
+                            </PopoverTrigger>
+                            <PopoverContent
+                                align="start"
+                                sideOffset={8}
+                                onMouseEnter={() => openTierInfoNow(tier.id)}
+                                onMouseLeave={closeTierInfoSoon}
+                                className="w-72 p-3"
+                            >
+                                <div className="flex items-baseline justify-between gap-3">
+                                    <p className="font-semibold text-sm">{tier.name}</p>
+                                    <p className="font-bold text-sm tabular-nums shrink-0">
+                                        ₱{Number(tier.price).toLocaleString()}
+                                    </p>
+                                </div>
+                                {tier.description && (
+                                    <p className="mt-1 text-xs text-muted-foreground leading-snug">
+                                        {tier.description}
+                                    </p>
+                                )}
+                                {perks.length > 0 && (
+                                    <ul className="mt-2.5 space-y-1.5">
+                                        {perks.map((perk, i) => (
+                                            <li key={i} className="flex gap-2 text-xs leading-snug">
+                                                <Check className="h-3.5 w-3.5 shrink-0 text-primary mt-[1px]" />
+                                                <span className="min-w-0">{perk}</span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </PopoverContent>
+                        </Popover>
+                    )
+                })}
                 <div className="flex items-center gap-1.5 text-xs">
                     <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: TAKEN_COLOR }} />
                     <span className="text-muted-foreground">Taken</span>
@@ -2132,6 +2258,11 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
                                 const soldOut = offer.available < 1
                                 const unit = isUnitSection(section)
                                 const ga = isGASection(section)
+                                // What this tier includes, shown on the row itself.
+                                // Suppressed on a sold-out row: there is nothing left to
+                                // sell, so perks there are just noise above a dead button.
+                                const perks = soldOut ? [] : tierPerks(offer.tier)
+                                const pitch = soldOut ? null : offer.tier.description
                                 return (
                                     <button
                                         key={`${section.id}:${offer.tier.id}`}
@@ -2139,11 +2270,15 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
                                         disabled={soldOut}
                                         onClick={() => void handleSectionTap(section)}
                                         className={cn(
-                                            'w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors',
+                                            // items-START, not center: once a row can carry a
+                                            // pitch and five perks, centring floats the dot,
+                                            // the price and the arrow into the middle of a
+                                            // tall block, away from the name they belong to.
+                                            'w-full flex items-start gap-3 px-4 py-3 text-left transition-colors',
                                             soldOut ? 'opacity-45 cursor-not-allowed' : 'hover:bg-muted/40'
                                         )}
                                     >
-                                        <span className="w-2.5 h-2.5 rounded-full shrink-0"
+                                        <span className="w-2.5 h-2.5 rounded-full shrink-0 mt-[5px]"
                                             style={{ backgroundColor: soldOut ? TAKEN_COLOR : tierColors.get(offer.tier.id) }} />
                                         <span className="flex-1 min-w-0">
                                             <span className="block font-semibold text-sm truncate">
@@ -2158,6 +2293,28 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
                                                     : ga ? `${offer.available} left`
                                                     : `${offer.available} seats left`}
                                             </span>
+                                            {/* The pitch. NOT truncated -- a cut-off sentence
+                                                advertises withheld text instead of selling,
+                                                which is exactly how this read the first time. */}
+                                            {pitch && (
+                                                <span className="mt-1 block text-xs text-muted-foreground leading-snug">
+                                                    {pitch}
+                                                </span>
+                                            )}
+                                            {/* Perks. SPANS, never <ul>/<li>: this whole row is
+                                                a <button>, whose content model is phrasing
+                                                content, and a list inside it is invalid markup
+                                                that browsers recover from unpredictably. */}
+                                            {perks.length > 0 && (
+                                                <span className="mt-1.5 block space-y-1">
+                                                    {perks.map((perk, i) => (
+                                                        <span key={i} className="flex gap-1.5 text-[11px] text-muted-foreground leading-snug">
+                                                            <Check className="h-3 w-3 shrink-0 text-primary mt-[2px]" />
+                                                            <span className="min-w-0">{perk}</span>
+                                                        </span>
+                                                    ))}
+                                                </span>
+                                            )}
                                         </span>
                                         <span className="text-right shrink-0">
                                             <span className="block font-bold text-sm tabular-nums">
@@ -2167,7 +2324,7 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
                                                 {unit ? 'per table' : 'each'}
                                             </span>
                                         </span>
-                                        {!soldOut && <ArrowRight className="h-4 w-4 text-muted-foreground shrink-0" />}
+                                        {!soldOut && <ArrowRight className="h-4 w-4 text-muted-foreground shrink-0 mt-[3px]" />}
                                     </button>
                                 )
                             })}
@@ -2240,6 +2397,34 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
                                     </div>
                                 )}
                                 {!offer && <p className="text-sm text-muted-foreground">This section has no tickets on sale.</p>}
+
+                                {/* WHAT THIS TIER ACTUALLY INCLUDES.
+                                    Placed above the quantity stepper and the total,
+                                    because this is the last screen before money: the
+                                    buyer is choosing how many PHP 2,500 seats to take
+                                    and, until now, the picker told them only how many
+                                    were left. The pre-show fan session, the signed
+                                    poster and Live Tambay were sitting in the database
+                                    unread. Renders nothing when the organizer wrote
+                                    nothing, so plain tiers look exactly as before. */}
+                                {offer && (offer.tier.description || tierPerks(offer.tier).length > 0) && (
+                                    <div className="rounded-xl border bg-background px-3 py-2.5 space-y-2">
+                                        {offer.tier.description && (
+                                            <p className="text-sm font-medium leading-snug">{offer.tier.description}</p>
+                                        )}
+                                        {tierPerks(offer.tier).length > 0 && (
+                                            <ul className="space-y-1.5">
+                                                {tierPerks(offer.tier).map((perk, i) => (
+                                                    <li key={i} className="flex gap-2 text-xs text-muted-foreground leading-snug">
+                                                        <Check className="h-3.5 w-3.5 shrink-0 text-primary mt-[1px]" />
+                                                        <span className="min-w-0">{perk}</span>
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        )}
+                                    </div>
+                                )}
+
                                 <div className="flex items-center justify-between gap-3">
                                     <div className="flex items-center gap-2">
                                         <Button size="icon" variant="outline" className="h-9 w-9" disabled={sh.qty <= 1}
