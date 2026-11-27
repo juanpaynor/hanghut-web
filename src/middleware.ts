@@ -127,21 +127,28 @@ export async function middleware(request: NextRequest) {
         return NextResponse.rewrite(url)
     }
 
-    // 1c. Docs subdomain → rewrite to /docs. Public, so no session round trip.
+    // 1c. Docs subdomain. Public, so no session round trip.
     //
-    // docs.hanghut.com/          → /docs
-    // docs.hanghut.com/api       → /docs/api
-    // docs.hanghut.com/api/v1/…  → left alone: /api is an app route (see @/lib/routing/app-routes) and the
-    //                              real API must stay reachable on this host, or
-    //                              the sandbox console on the docs page would have
-    //                              to call across an origin it does not control.
+    // THE ROOT IS THE API REFERENCE, not the written guides. A host called
+    // `docs` that a developer opens expecting endpoints should not land on a
+    // prose page about seat maps and payouts; the reference is what the
+    // subdomain exists for. The guides keep their canonical home at
+    // hanghut.com/docs and stay reachable here at docs.hanghut.com/docs.
+    //
+    // docs.hanghut.com/          → /docs/api      the reference
+    // docs.hanghut.com/docs      → /docs          the written guides, unchanged
+    // docs.hanghut.com/api/v1/…  → left alone: /api is an app route (see
+    //                              @/lib/routing/app-routes) and the real API must
+    //                              stay reachable on this host, or the sandbox
+    //                              console on the docs page would have to call
+    //                              across an origin it does not control.
     //
     // The '/docs' guard stops a doubled path if someone links the canonical
     // docs.hanghut.com/docs by hand.
     if (hostname === `docs.${ROOT_DOMAIN}`) {
         if (url.pathname.startsWith('/api')) return NextResponse.next()
         if (url.pathname === '/docs' || url.pathname.startsWith('/docs/')) return NextResponse.next()
-        url.pathname = `/docs${url.pathname === '/' ? '' : url.pathname}`
+        url.pathname = url.pathname === '/' ? '/docs/api' : `/docs${url.pathname}`
         return NextResponse.rewrite(url)
     }
 

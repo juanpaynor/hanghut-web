@@ -104,13 +104,18 @@ export async function generateMetadata(
     const page = source.getPage(slug)
     if (!page) {
         return {
-            title: 'API Documentation | HangHut',
+            // No " | HangHut" here: the root layout's metadata template is
+            // '%s | HangHut' and appends it, so spelling it out rendered
+            // "API Documentation | HangHut | HangHut" in the tab, in search
+            // results and in every link preview.
+            title: 'API Documentation',
             description:
                 'REST API for events, checkout, tickets, orders and webhooks.',
         }
     }
     return {
-        title: `${page.data.title ?? 'API'} | HangHut API`,
+        // Same reason as above — the template supplies the brand.
+        title: `${page.data.title ?? 'API'} — API Reference`,
         description: page.data.description,
     }
 }

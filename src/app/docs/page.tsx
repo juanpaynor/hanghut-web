@@ -9,7 +9,8 @@ import {
 } from 'lucide-react'
 
 export const metadata: Metadata = {
-    title: 'Docs — HangHut',
+    // The root layout appends ' | HangHut'; naming it here rendered it twice.
+    title: 'Docs',
     description:
         'How to run an event on HangHut: tickets and tiers, seat maps, selling on your own site, payments and payouts, the door, marketing, your storefront, and the API.',
 }
