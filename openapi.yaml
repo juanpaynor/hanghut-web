@@ -656,6 +656,82 @@ paths:
       description: |
         `url` must be HTTPS. `events` must be a non-empty array drawn from the
         enum — an unknown value is a 400 that names the offenders.
+
+        The response includes the endpoint's **signing secret**. It is shown here
+        and nowhere else — store it when you create the endpoint.
+
+        ## What a delivery looks like
+
+        Every delivery is a `POST` with these headers:
+
+        | Header | Meaning |
+        |---|---|
+        | `X-HangHut-Signature` | HMAC-SHA256 of the **raw request body**, hex, keyed with your signing secret |
+        | `X-HangHut-Event` | the event type, e.g. `ticket.purchased` |
+        | `X-HangHut-Delivery` | delivery id — **stable across retries**, use it to deduplicate |
+        | `X-HangHut-Attempt` | `1` on the first try, higher on a redelivery |
+
+        Body:
+
+        ```json
+        {
+          "id": "cf87af5c-b049-4f0d-9447-1a44ca491a08",
+          "type": "ticket.purchased",
+          "created_at": "2026-11-28T03:59:34.784Z",
+          "data": {
+            "event_id": "932bd447-a2ed-4137-9ed4-d2729ec20f76",
+            "ticket_count": 2,
+            "total_amount": 5030,
+            "payment_method": "QRPH",
+            "customer": { "name": "Maria Santos", "email": "maria@example.com" }
+          }
+        }
+        ```
+
+        `id` is the delivery id, identical to `X-HangHut-Delivery`. `created_at`
+        is when the event was recorded, not when this attempt was sent — both stay
+        the same across retries, which is what makes deduplication possible.
+
+        ## Verifying the signature
+
+        Compute the HMAC over the **exact bytes you received**, before any JSON
+        parsing or re-serialising — re-encoding changes the bytes and the
+        signature will not match. Compare with a constant-time function.
+
+        ```js
+        // Express — note express.raw(), NOT express.json()
+        app.post('/hanghut', express.raw({ type: 'application/json' }), (req, res) => {
+          const expected = crypto
+            .createHmac('sha256', process.env.HANGHUT_WEBHOOK_SECRET)
+            .update(req.body)              // the raw Buffer
+            .digest('hex')
+
+          const got = req.get('X-HangHut-Signature') ?? ''
+          const ok = expected.length === got.length &&
+            crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(got))
+
+          if (!ok) return res.sendStatus(401)
+
+          enqueueForProcessing(JSON.parse(req.body))   // do the work later
+          res.sendStatus(200)                          // answer now
+        })
+        ```
+
+        ## Retries, and the two rules you must build for
+
+        Answer **2xx** as soon as you have stored the event. Anything else — or no
+        answer within **10 seconds** — counts as a failure, and we retry at
+        **30s, 2m, 10m, 1h, 6h**, then stop. Six attempts over roughly 8 hours.
+
+        * **Deliveries are at-least-once.** If your handler succeeds but your
+          response is lost, you receive the same event again with the same `id`.
+          Deduplicate on `id` — never on the payload contents.
+        * **Order is not guaranteed.** A retried event arrives after later ones.
+          Sort by `created_at`, not by arrival.
+
+        Do the real work asynchronously and reply immediately. A handler that
+        spends ten seconds processing is a handler we treat as down, and you will
+        get the same event five more times.
       requestBody:
         required: true
         content:
@@ -1080,6 +1156,9 @@ components:
         `subscription.renewed` are accepted but dispatched from nowhere;
         `subscription.cancelled` fires only from an endpoint that is currently
         503. The four `ticket.*`/`event.*` values are the ones that deliver today.
+
+        How deliveries are signed, retried and deduplicated is documented on
+        **Register a webhook endpoint** (`POST /webhooks`).
       enum:
         - ticket.purchased
         - ticket.refunded
