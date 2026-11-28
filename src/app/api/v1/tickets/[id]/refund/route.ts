@@ -72,14 +72,28 @@ export async function POST(
         return apiError('Failed to refund ticket', 500)
     }
 
-    // Decrement tier sold count if applicable
+    // The tier's sold count is NOT touched here on purpose.
+    //
+    // `trigger_update_tier_quantity_sold` fires AFTER the UPDATE above and does a
+    // full recount of the tier ("sold" = any status except available / cancelled
+    // / refunded), under `SELECT ... FOR UPDATE` on the tier row. It is the owner
+    // of that column.
+    //
+    // This route used to also write it by hand:
+    //
+    //     quantity_sold: Math.max(0, (tier.quantity_sold || 1) - 1)
+    //
+    // which is not a double-decrement — the hand math happens to land on the same
+    // number as the recount — but it is a STALE write. `tier.quantity_sold` was
+    // read in the SELECT at the top of this handler; the write lands after the
+    // trigger has already recounted. Any sale that commits in between is counted
+    // by the trigger and then erased by this line, so the tier under-reports and
+    // the oversell gate (`quantity_sold + quantity > quantity_total`) lets the
+    // extra through. Same class of mistake as create-purchase-intent v108
+    // hand-writing the trigger-owned `events.tickets_sold`.
+    //
+    // `tier` is still read for the webhook payload and the response body.
     const tier = ticket.ticket_tiers as any
-    if (tier && ticket.tier_id) {
-        await supabase
-            .from('ticket_tiers')
-            .update({ quantity_sold: Math.max(0, (tier.quantity_sold || 1) - 1) })
-            .eq('id', ticket.tier_id)
-    }
 
     // Fire webhook (async, don't block response)
     dispatchWebhook(auth.partnerId, 'ticket.refunded', {

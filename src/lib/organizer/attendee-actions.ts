@@ -571,21 +571,20 @@ export async function refundTicket(ticketId: string, eventId: string, reason: st
         // Don't throw — the actual refund succeeded, this is just a DB status update
     }
 
-    // 5. Decrement tier quantity_sold
-    if (ticket.tier_id) {
-        try {
-            await supabase.rpc('decrement_tier_sold', {
-                row_id: ticket.tier_id,
-                amount: 1
-            })
-        } catch (e) {
-            // Fallback manual decrement
-            const { data: currentTier } = await supabase.from('ticket_tiers').select('quantity_sold').eq('id', ticket.tier_id).single()
-            if (currentTier) {
-                await supabase.from('ticket_tiers').update({ quantity_sold: Math.max(0, currentTier.quantity_sold - 1) }).eq('id', ticket.tier_id)
-            }
-        }
-    }
+    // 5. The tier's sold count needs no step here.
+    //
+    // `trigger_update_tier_quantity_sold` fires on the status UPDATE above and
+    // recounts the tier from the tickets table. It owns that column.
+    //
+    // What used to be here was an rpc('decrement_tier_sold') with a manual
+    // decrement in a catch block. Both halves were wrong:
+    //   - `decrement_tier_sold` HAS NEVER EXISTED on prod (verified 2026-11-28,
+    //     no function of that name in any schema), so the call always failed.
+    //   - supabase-js .rpc() RESOLVES with { error } instead of throwing, so the
+    //     catch never ran and the "fallback" was dead code from day one.
+    // The net effect was a no-op, which is why the counts looked right: the
+    // trigger was doing all the work. Creating a real `decrement_tier_sold`
+    // later would have turned this into an actual double-decrement.
 
     revalidatePath(`/organizer/events/${eventId}`)
     return { success: true, refundId: result.data?.id }
