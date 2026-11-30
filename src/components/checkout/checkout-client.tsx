@@ -1298,16 +1298,17 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
                         <CardHeader>
                             <CardTitle className="flex items-center gap-2 text-primary">
                                 <ClipboardList className="w-5 h-5" />
-                                {attendeeSlots.length > 1
-                                    ? (admitsPerTicket > 1 ? 'Who is coming?' : 'Details for each ticket')
-                                    : 'A few more details'}
+                                {/* Never "A few more details": the ORDER-level card above
+                                    already uses that title, and two identical headings
+                                    stacked on one page is what the buyer actually sees. */}
+                                {'Who is coming?'}
                             </CardTitle>
                             <CardDescription>
                                 {attendeeSlots.length > 1
                                     ? (admitsPerTicket > 1
                                         ? `This admits ${attendeeSlots.length} people. Please give each person's details.`
                                         : `You're buying ${attendeeSlots.length} tickets. Please answer for each one.`)
-                                    : 'These apply to the ticket you picked.'}
+                                    : 'Details for the person attending.'}
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-6">

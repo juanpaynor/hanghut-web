@@ -295,10 +295,23 @@ export function TicketTiersManager({
                 description: formData.description,
                 price: parseFloat(formData.price),
                 quantity_total: parseInt(formData.quantity_total),
-                // Floor of 1: a blank or nonsense value must mean "an ordinary
-                // ticket", never 0, which would ask for nobody's details and
-                // make the tier impossible to attend.
-                admits_count: Math.min(100, Math.max(1, parseInt(formData.admits_count) || 1)),
+                // OMITTED, not defaulted, when the field holds no number.
+                //
+                // THE BUG THIS FIXES, seen on prod 2026-11-30: this line read
+                // `parseInt(formData.admits_count) || 1`. A blank or unparseable
+                // field therefore became a literal 1 and was WRITTEN, silently
+                // overwriting a stored 8 and quietly turning a table back into a
+                // one-person ticket. Checkout then asked for one name instead of
+                // eight and nothing anywhere said why.
+                //
+                // Any form that opens without the value loaded -- a stale tiers
+                // prop, an older bundle, a half-filled field -- must leave the
+                // stored number alone rather than assert a default over it. The
+                // floor of 1 still applies to a number the organizer actually
+                // typed, because 0 would mean a ticket nobody can attend on.
+                ...(Number.isFinite(parseInt(formData.admits_count, 10))
+                    ? { admits_count: Math.min(100, Math.max(1, parseInt(formData.admits_count, 10))) }
+                    : {}),
                 min_per_order: parseInt(formData.min_per_order),
                 max_per_order: parseInt(formData.max_per_order),
                 // Empty means "no boundary", which must reach the database as
@@ -695,23 +708,6 @@ export function TicketTiersManager({
                                     />
                                 </div>
                                 <div className="grid gap-2">
-                                    <Label htmlFor="admits">People per ticket</Label>
-                                    <Input
-                                        id="admits"
-                                        type="number"
-                                        min={1}
-                                        max={100}
-                                        placeholder="1"
-                                        value={formData.admits_count}
-                                        onChange={(e) => setFormData({ ...formData, admits_count: e.target.value })}
-                                    />
-                                    <p className="text-[11px] text-muted-foreground">
-                                        {Number(formData.admits_count) > 1
-                                            ? `One ticket lets ${formData.admits_count} people in. Quantity above counts TICKETS, not people.`
-                                            : 'Leave at 1 for a normal ticket. Set 8 for a "Table \u2013 8 Pax".'}
-                                    </p>
-                                </div>
-                                <div className="grid gap-2">
                                     <Label htmlFor="min">Per order</Label>
                                     <div className="flex min-w-0 items-center gap-1.5">
                                         <Input
@@ -733,6 +729,36 @@ export function TicketTiersManager({
                                         />
                                     </div>
                                 </div>
+                            </div>
+
+                            {/* ON ITS OWN ROW, not in the grid above.
+                                That grid is explicitly three columns
+                                (price / quantity / per-order range). Adding a
+                                fourth cell pushed "Per order" onto a line of its
+                                own, and this field's two-line hint stretched the
+                                row so the price and quantity inputs no longer
+                                lined up with it. A number with an explanation
+                                beside it does not belong in a row of bare
+                                numbers. */}
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-muted/20 p-3">
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="admits" className="text-sm">People per ticket</Label>
+                                    <Input
+                                        id="admits"
+                                        type="number"
+                                        min={1}
+                                        max={100}
+                                        placeholder="1"
+                                        className="w-24"
+                                        value={formData.admits_count}
+                                        onChange={(e) => setFormData({ ...formData, admits_count: e.target.value })}
+                                    />
+                                </div>
+                                <p className="min-w-[14rem] flex-1 text-xs text-muted-foreground">
+                                    {Number(formData.admits_count) > 1
+                                        ? `One ticket admits ${formData.admits_count} people — Quantity above still counts TICKETS, so ${formData.quantity_total || 'N'} of these seats ${(Number(formData.quantity_total) || 0) * Number(formData.admits_count) || '—'}.`
+                                        : 'Leave at 1 for a normal ticket. Set 8 for a "Table \u2013 8 Pax", and checkout will ask for all 8 people.'}
+                                </p>
                             </div>
 
                             {/* The fee maths, as a computed result rather than
