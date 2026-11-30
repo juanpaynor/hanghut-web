@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, useEffect, useMemo } from 'react'
+import { useState, useRef, useEffect, useMemo, memo } from 'react'
 import { normalizeEmail, emailFormatError, suggestEmail } from '@/lib/email/validate'
 import dynamic from 'next/dynamic'
 import Image from 'next/image'
@@ -46,6 +46,68 @@ const RegistrationQuestionsCard = dynamic(
     () => import('./registration-questions-card').then(m => m.RegistrationQuestionsCard)
 )
 
+/**
+ * One person's fields, memoised so typing in one does not re-render the rest.
+ *
+ * THE PROBLEM THIS SOLVES. Every answer on the page lives in a single
+ * `regAnswers` object held by CheckoutClient, so each keystroke replaces that
+ * object and re-renders every input mounted under it. That was invisible while
+ * a question was asked once per order — two inputs. It is not invisible now: a
+ * tier admitting 11 people, bought twice, is 22 people and 44 controlled
+ * inputs, all re-rendering on every letter typed. On a mid-range phone that is
+ * felt as lag, in the middle of checkout, right before the pay button.
+ *
+ * The comparator reads the shared object but compares only THIS slot's values,
+ * so a change to person 7 re-renders person 7 alone. Everything else it depends
+ * on is already stable: `questions` is a useMemo, `setRegAnswers` is a setState
+ * function, and the index and event id do not move.
+ *
+ * Note the `questions.every(...)`: comparing the whole `regAnswers` object by
+ * reference would never match, and comparing it deeply would cost more than the
+ * render it saves.
+ */
+const AttendeeSlotFields = memo(
+    function AttendeeSlotFields({ eventId, questions, regAnswers, setRegAnswers, attendeeIndex }: {
+        eventId: string
+        questions: any[]
+        regAnswers: Record<string, any>
+        setRegAnswers: React.Dispatch<React.SetStateAction<Record<string, any>>>
+        attendeeIndex: number
+    }) {
+        return (
+            <RegistrationQuestionsCard
+                eventId={eventId}
+                registrationQuestions={questions}
+                regAnswers={regAnswers}
+                setRegAnswers={setRegAnswers}
+                requireApproval={false}
+                attendeeIndex={attendeeIndex}
+                bare
+            />
+        )
+    },
+    (prev, next) =>
+        prev.eventId === next.eventId
+        && prev.attendeeIndex === next.attendeeIndex
+        && prev.setRegAnswers === next.setRegAnswers
+        // Compare the question LIST BY ID, not by reference.
+        //
+        // `attendeeQuestions` derives from `questionsToAsk`, whose useMemo
+        // depends on regAnswers -- it has to, because a conditional question
+        // appears or disappears based on an answer. So it is a brand new array
+        // on every keystroke, and `prev.questions === next.questions` would be
+        // false every single time, defeating this memo entirely and leaving the
+        // lag exactly where it was. Ids are what actually matter here: if the
+        // same questions are on screen in the same order, this block does not
+        // need to re-render.
+        && prev.questions.length === next.questions.length
+        && prev.questions.every((q, i) => q.id === next.questions[i].id)
+        && prev.questions.every(q => {
+            const k = answerKey(q.id, prev.attendeeIndex)
+            return prev.regAnswers[k] === next.regAnswers[k]
+        })
+)
+
 interface RegistrationQuestion {
     id: string
     label: string
@@ -61,6 +123,8 @@ interface RegistrationQuestion {
     option_images?: Record<string, string> | null
     /** Ask this once per TICKET rather than once per order. */
     per_attendee?: boolean | null
+    /** Marks the auto-created attendee Name / Email fields. */
+    system_role?: 'attendee_name' | 'attendee_email' | null
 }
 
 interface SubscriberDiscount {
@@ -82,6 +146,8 @@ interface CheckoutClientProps {
         price: number
         quantity_total: number
         quantity_sold: number
+        /** People admitted by ONE ticket. 1 normally; 8 for a "Table - 8 Pax". */
+        admits_count?: number | null
     }
     customTos?: string | null
     /** Additional, separately-accepted documents (waiver, privacy consent, …). */
@@ -211,10 +277,24 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
         () => questionsToAsk.filter(q => q.per_attendee && !isSectionBlock(q)),
         [questionsToAsk]
     )
-    /** 1..quantity. One slot per ticket being bought. */
+    /**
+     * How many PEOPLE this order is for, which is not the same as how many
+     * tickets.
+     *
+     * A tier called "Table - 8 Pax" sells one ticket that admits eight. Until
+     * ticket_tiers.admits_count existed, that 8 lived only in the tier's NAME
+     * and nothing could act on it, so a table booking asked for one name and
+     * the organizer got one name for eight people.
+     *
+     * Defaults to 1, so an ordinary tier behaves exactly as it always has.
+     */
+    const admitsPerTicket = Math.max(1, Number(tier.admits_count ?? 1) || 1)
+    const attendeeCount = Math.max(1, quantity) * admitsPerTicket
+
+    /** 1..N. One slot per PERSON attending on this order. */
     const attendeeSlots = useMemo(
-        () => Array.from({ length: Math.max(1, quantity) }, (_, i) => i + 1),
-        [quantity]
+        () => Array.from({ length: attendeeCount }, (_, i) => i + 1),
+        [attendeeCount]
     )
 
     /**
@@ -246,6 +326,7 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
         })
     }, [attendeeQuestions])
 
+
     /** Serialise an answer the way registration_answers stores it. */
     const answerText = (v: any): string =>
         Array.isArray(v) ? JSON.stringify(v)
@@ -267,6 +348,40 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
         email: '',
         phone: ''
     })
+
+    /**
+     * "That's me" — fills one person's name and email from the buyer's own.
+     *
+     * Eight people on a table means up to sixteen fields before the pay button,
+     * and the buyer is nearly always one of the eight. Typing their own name
+     * again is the most obviously pointless of those sixteen, so it gets one
+     * tap. Only offered on the first slot: guessing that person 4 is the buyer
+     * would be wrong seven times out of eight.
+     *
+     * Finds the fields by system_role, never by label, because an organizer can
+     * rename them and a hand-written question called "Name" is not one of these.
+     */
+    const buyerName = effectiveUser
+        ? (effectiveUser.user_metadata?.full_name || '')
+        : guestDetails.name
+    const buyerEmail = effectiveUser ? (effectiveUser.email || '') : guestDetails.email
+    const canUseBuyerDetails = Boolean(buyerName || buyerEmail)
+        && attendeeQuestions.some(q => q.system_role === 'attendee_name' || q.system_role === 'attendee_email')
+
+    const fillSlotFromBuyer = (idx: number) => {
+        setRegAnswers(prev => {
+            const next = { ...prev }
+            for (const q of attendeeQuestions) {
+                if (q.system_role === 'attendee_name' && buyerName) {
+                    next[answerKey(q.id, idx)] = buyerName
+                }
+                if (q.system_role === 'attendee_email' && buyerEmail) {
+                    next[answerKey(q.id, idx)] = buyerEmail
+                }
+            }
+            return next
+        })
+    }
 
     // [NEW] Terms & Newsletter State
     const [termsAccepted, setTermsAccepted] = useState(false)
@@ -1183,11 +1298,15 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
                         <CardHeader>
                             <CardTitle className="flex items-center gap-2 text-primary">
                                 <ClipboardList className="w-5 h-5" />
-                                {attendeeSlots.length > 1 ? 'Details for each ticket' : 'A few more details'}
+                                {attendeeSlots.length > 1
+                                    ? (admitsPerTicket > 1 ? 'Who is coming?' : 'Details for each ticket')
+                                    : 'A few more details'}
                             </CardTitle>
                             <CardDescription>
                                 {attendeeSlots.length > 1
-                                    ? `You're buying ${attendeeSlots.length} tickets. Please answer for each one.`
+                                    ? (admitsPerTicket > 1
+                                        ? `This admits ${attendeeSlots.length} people. Please give each person's details.`
+                                        : `You're buying ${attendeeSlots.length} tickets. Please answer for each one.`)
                                     : 'These apply to the ticket you picked.'}
                             </CardDescription>
                         </CardHeader>
@@ -1201,20 +1320,34 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
                                 >
                                     {attendeeSlots.length > 1 && (
                                         <p className="text-sm font-semibold">
-                                            Ticket {idx} of {attendeeSlots.length}
-                                            {selectedSeats?.[idx - 1]?.label
-                                                ? ` · Seat ${selectedSeats[idx - 1].label}`
+                                            {admitsPerTicket > 1 ? 'Person' : 'Ticket'} {idx} of {attendeeSlots.length}
+                                            {/* Seat is per TICKET, not per person. With eight
+                                                people on one table ticket, person 3 is still on
+                                                ticket 1 -- indexing seats by the person number
+                                                would label them with someone else's seat. */}
+                                            {selectedSeats?.[Math.floor((idx - 1) / admitsPerTicket)]?.label
+                                                ? ` · Seat ${selectedSeats[Math.floor((idx - 1) / admitsPerTicket)].label}`
                                                 : ''}
+                                            {admitsPerTicket > 1 && quantity > 1
+                                                ? ` · ${tier.name || 'Ticket'} ${Math.floor((idx - 1) / admitsPerTicket) + 1}`
+                                                : ''}
+                                            {idx === 1 && canUseBuyerDetails && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => fillSlotFromBuyer(1)}
+                                                    className="ml-2 text-xs font-medium text-primary underline underline-offset-2 hover:no-underline"
+                                                >
+                                                    That&apos;s me — use my details
+                                                </button>
+                                            )}
                                         </p>
                                     )}
-                                    <RegistrationQuestionsCard
+                                    <AttendeeSlotFields
                                         eventId={event.id}
-                                        registrationQuestions={attendeeQuestions}
+                                        questions={attendeeQuestions}
                                         regAnswers={regAnswers}
                                         setRegAnswers={setRegAnswers}
-                                        requireApproval={false}
                                         attendeeIndex={idx}
-                                        bare
                                     />
                                 </div>
                             ))}

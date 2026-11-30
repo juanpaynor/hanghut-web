@@ -9,7 +9,7 @@ import { Card } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
     Plus, Trash2, GripVertical, ChevronUp, ChevronDown, Loader2,
-    Settings2, ImagePlus, X, GitBranch, Ticket, Rows3, Layers, ClipboardList, Users,
+    Settings2, ImagePlus, X, GitBranch, Ticket, Rows3, Layers, ClipboardList, Users, User,
 } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { Switch } from '@/components/ui/switch'
@@ -42,6 +42,12 @@ export interface RegistrationQuestion {
     tier_ids?: string[]
     /** A picture per option, keyed by the option's label. */
     option_images?: Record<string, string>
+    /**
+     * Marks the two questions created by "Collect every attendee's name".
+     * NULL for anything an organizer wrote. A guest list finds the name and
+     * email by THIS, never by the label, which is editable and not unique.
+     */
+    system_role?: 'attendee_name' | 'attendee_email' | null
     /**
      * Ask this once for EVERY ticket in the order instead of once per purchase.
      *
@@ -78,7 +84,13 @@ function newKey() {
         : `q_${Math.random().toString(36).slice(2)}`
 }
 
-interface Tier { id: string; name: string; price?: number | string }
+interface Tier {
+    id: string
+    name: string
+    price?: number | string
+    /** People admitted by ONE ticket. 1 normally; 8 for a "Table - 8 Pax". */
+    admits_count?: number | null
+}
 
 interface Props {
     eventId?: string
@@ -118,12 +130,31 @@ interface Props {
      *  whose table has none of those columns — a control that silently
      *  discards what you typed is worse than no control. */
     advanced?: boolean
+    /**
+     * Defaults for a question added here.
+     *
+     * Used by the Edit Ticket dialog, which mounts this editor scoped to one
+     * ticket: a question started there should already be set to that ticket and
+     * already asked per ticket, because that is what the organizer opened the
+     * ticket to do.
+     */
+    newQuestionDefaults?: Partial<RegistrationQuestion>
+    /**
+     * Event-wide form settings -- "how attendees see this form" and the
+     * questions-vs-ticket ordering.
+     *
+     * Hidden when this editor is embedded in a single ticket's dialog: those
+     * two settings apply to the whole event, and offering them beside one
+     * ticket's questions reads as if they only affect that ticket.
+     */
+    showFormSettings?: boolean
 }
 
 export function RegistrationQuestionsManager({
     eventId, initialQuestions, tiers, initialFormLayout, initialFlowOrder, canOrderTicketFirst,
     orderValue, onOrderChange,
     saveFn, heading, subheading, onChange, hideSave, advanced = true,
+    newQuestionDefaults, showFormSettings = true,
 }: Props) {
     const { toast } = useToast()
     const [questions, setQuestions] = useState<RegistrationQuestion[]>(
@@ -145,16 +176,71 @@ export function RegistrationQuestionsManager({
     }, [questions])
 
     const addQuestion = () => {
+        const key = newKey()
         setQuestions(prev => [
             ...prev,
             {
-                key: newKey(),
+                key,
                 label: '',
                 question_type: 'short_text',
                 options: [],
                 is_required: false,
                 display_order: prev.length,
+                ...newQuestionDefaults,
             }
+        ])
+        // Tier scoping and the per-ticket switch live behind the advanced link,
+        // so a defaulted question must open it -- otherwise the row looks blank
+        // and the organizer cannot see that anything was pre-set.
+        if (newQuestionDefaults) setOpenAdvanced(p => ({ ...p, [key]: true }))
+    }
+
+    /** Do the Name / Email questions already exist in this editor? */
+    const hasAttendeeFields = questions.some(q => q.system_role === 'attendee_name')
+
+    /**
+     * One tap for the commonest multi-person case: a table that admits eight
+     * and an organizer who needs all eight names.
+     *
+     * It appends two ORDINARY questions rather than inventing an attendee
+     * record. They are per-attendee and scoped like any other, so checkout
+     * rendering, the Responses view, the CSV export and the per-ticket storage
+     * all work already -- there is nothing new for them to learn. What makes
+     * them special is only `system_role`, which lets the guest list find them
+     * without guessing from a label the organizer is free to rename.
+     *
+     * Name is required, email is not. That split is deliberate: a door list
+     * needs a name, while demanding eight email addresses from someone who is
+     * booking for friends is how a table booking gets abandoned. The organizer
+     * can still tick Required on the email if they want it.
+     */
+    const addAttendeeFields = () => {
+        const tierIds = (newQuestionDefaults?.tier_ids as string[] | undefined) ?? []
+        const nameKey = newKey()
+        setQuestions(prev => [
+            ...prev,
+            {
+                key: nameKey,
+                label: 'Attendee name',
+                question_type: 'short_text',
+                options: [],
+                is_required: true,
+                display_order: prev.length,
+                tier_ids: tierIds,
+                per_attendee: true,
+                system_role: 'attendee_name',
+            },
+            {
+                key: newKey(),
+                label: 'Attendee email',
+                question_type: 'short_text',
+                options: [],
+                is_required: false,
+                display_order: prev.length + 1,
+                tier_ids: tierIds,
+                per_attendee: true,
+                system_role: 'attendee_email',
+            },
         ])
     }
 
@@ -314,8 +400,8 @@ export function RegistrationQuestionsManager({
                 )}
             </div>
 
-            {/* How the form is presented to attendees. */}
-            {eventId && questions.length > 0 && (
+            {/* How the form is presented to attendees. Event-wide. */}
+            {showFormSettings && eventId && questions.length > 0 && (
                 <Card className="p-4">
                     <Label className="text-sm font-medium">How attendees see this form</Label>
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -359,7 +445,7 @@ export function RegistrationQuestionsManager({
                 card: that one is a styling choice, this one changes where a
                 registration row comes from and is worth reading second rather
                 than skimmed past first. */}
-            {(eventId || onOrderChange) && questions.length > 0 && canOrderTicketFirst && (
+            {showFormSettings && (eventId || onOrderChange) && questions.length > 0 && canOrderTicketFirst && (
                 <Card className="p-4">
                     <Label className="text-sm font-medium">When attendees answer</Label>
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -621,7 +707,7 @@ export function RegistrationQuestionsManager({
                                     {!!tiers?.length && (
                                         <div className="space-y-2">
                                             <Label className="text-xs flex items-center gap-1.5">
-                                                <Ticket className="h-3.5 w-3.5" /> Only ask this for certain tickets
+                                                <Ticket className="h-3.5 w-3.5" /> Which ticket types is this asked for?
                                             </Label>
                                             <p className="text-[11px] text-muted-foreground">
                                                 Leave all unticked to ask everyone. Tier-only questions are asked at
@@ -653,26 +739,84 @@ export function RegistrationQuestionsManager({
                                         </div>
                                     )}
 
-                                    {/* Per-attendee. Hidden on a section header, which
-                                        takes no answer and so cannot be per-ticket. */}
+                                    {/* WHO answers, as an explicit either/or rather than a
+                                        switch.
+
+                                        It was "Ask this for every ticket" with an on/off
+                                        toggle, sitting directly under "Only ask this for
+                                        certain tickets". Read together those two lines
+                                        contradict each other -- certain tickets, then every
+                                        ticket -- because both say "tickets" while meaning
+                                        different things: the one above picks a ticket TYPE,
+                                        this one picks how many times the question is asked.
+                                        Neither label says "tickets" that way any more.
+
+                                        Hidden on a section header, which takes no answer. */}
                                     {q.question_type !== 'section' && (
-                                        <div className="flex items-start justify-between gap-4 rounded-lg border p-3">
-                                            <div className="min-w-0">
-                                                <Label className="text-xs flex items-center gap-1.5">
-                                                    <Users className="h-3.5 w-3.5" /> Ask this for every ticket
-                                                </Label>
-                                                <p className="mt-1 text-[11px] text-muted-foreground">
-                                                    Off: asked once per order, however many tickets they buy.
-                                                    On: asked separately for each ticket, so someone buying four
-                                                    answers it four times. Use this for anything personal to the
-                                                    ticket holder, like a drink choice, a meal or a shirt size.
-                                                </p>
+                                        <div className="space-y-2">
+                                            <Label className="text-xs flex items-center gap-1.5">
+                                                <Users className="h-3.5 w-3.5" /> Who answers this?
+                                            </Label>
+                                            <div className="grid gap-2 sm:grid-cols-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => updateQuestion(index, { per_attendee: false })}
+                                                    className={cn(
+                                                        'flex items-start gap-2.5 rounded-lg border-2 p-3 text-left transition-colors',
+                                                        !q.per_attendee
+                                                            ? 'border-primary bg-primary/5'
+                                                            : 'border-border hover:border-primary/40'
+                                                    )}
+                                                >
+                                                    <User className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                                                    <span>
+                                                        <span className="block text-sm font-medium">The buyer, once</span>
+                                                        <span className="block text-xs text-muted-foreground">
+                                                            One answer for the whole order, however many they buy.
+                                                        </span>
+                                                    </span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => updateQuestion(index, { per_attendee: true })}
+                                                    className={cn(
+                                                        'flex items-start gap-2.5 rounded-lg border-2 p-3 text-left transition-colors',
+                                                        q.per_attendee
+                                                            ? 'border-primary bg-primary/5'
+                                                            : 'border-border hover:border-primary/40'
+                                                    )}
+                                                >
+                                                    <Users className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                                                    <span>
+                                                        <span className="block text-sm font-medium">Each person attending</span>
+                                                        <span className="block text-xs text-muted-foreground">
+                                                            {(() => {
+                                                                // Say the REAL number. The old copy read
+                                                                // "someone buying four answers it four times",
+                                                                // written when one ticket meant one person. On a
+                                                                // "Table - 8 Pax" that is simply false: ONE
+                                                                // booking asks eight times. It was describing the
+                                                                // wrong thing on exactly the tier it matters for.
+                                                                const scoped = (q.tier_ids || [])
+                                                                    .map(id => (tiers || []).find(t => t.id === id))
+                                                                    .filter(Boolean) as Tier[]
+                                                                const admits = scoped.map(t => Math.max(1, Number(t.admits_count ?? 1) || 1))
+                                                                const allSame = admits.length > 0 && admits.every(a => a === admits[0])
+
+                                                                if (allSame && admits[0] > 1) {
+                                                                    return `This ticket admits ${admits[0]} people, so one booking asks ${admits[0]} times.`
+                                                                }
+                                                                if (admits.some(a => a > 1)) {
+                                                                    // Mixed scoping: quoting any single number
+                                                                    // would be wrong for the other tiers.
+                                                                    return 'Asked once for every person admitted, which differs between the tickets you picked.'
+                                                                }
+                                                                return 'Someone buying four tickets answers it four times. For a drink, a meal, a shirt size.'
+                                                            })()}
+                                                        </span>
+                                                    </span>
+                                                </button>
                                             </div>
-                                            <Switch
-                                                className="shrink-0"
-                                                checked={!!q.per_attendee}
-                                                onCheckedChange={(v) => updateQuestion(index, { per_attendee: v })}
-                                            />
                                         </div>
                                     )}
 
@@ -745,6 +889,15 @@ export function RegistrationQuestionsManager({
                         </Card>
                         )
                     })}
+
+                    {/* Only inside a ticket's dialog (newQuestionDefaults is what
+                        marks that), and only until the fields exist. */}
+                    {newQuestionDefaults && !hasAttendeeFields && (
+                        <Button variant="outline" onClick={addAttendeeFields} className="w-full">
+                            <Users className="h-4 w-4 mr-2" />
+                            Collect every attendee&apos;s name
+                        </Button>
+                    )}
 
                     <Button variant="outline" onClick={addQuestion} className="w-full">
                         <Plus className="h-4 w-4 mr-2" />

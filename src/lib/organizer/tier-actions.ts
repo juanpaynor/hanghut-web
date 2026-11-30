@@ -8,6 +8,15 @@ export async function createTicketTier(eventId: string, tierData: {
     description: string
     price: number
     quantity_total: number
+    /**
+     * People admitted by ONE ticket of this tier. 1 for an ordinary ticket, 8
+     * for a "Table - 8 Pax". Checkout asks for quantity x admits_count sets of
+     * attendee details.
+     *
+     * NOT inventory: quantity_total still counts TICKETS. A table tier with
+     * quantity_total 3 and admits_count 8 is three tables, not 24 seats.
+     */
+    admits_count?: number
     min_per_order?: number
     max_per_order?: number
     sales_start?: string | null
@@ -93,6 +102,7 @@ export async function updateTicketTier(tierId: string, tierData: {
     description?: string
     price?: number
     quantity_total?: number
+    admits_count?: number
     min_per_order?: number
     max_per_order?: number
     sales_start?: string | null

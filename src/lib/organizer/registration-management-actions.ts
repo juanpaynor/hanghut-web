@@ -1177,3 +1177,128 @@ export async function rejectRegistration(
     revalidatePath(`/organizer/events/${eventId}`)
     return { success: true }
 }
+
+// ─── Guest list ──────────────────────────────────────────────────────────────
+
+export interface GuestListRow {
+    /** 1-based position within the buyer's order. */
+    position: number
+    name: string
+    email: string
+    /** Which tier they are coming in on. */
+    ticket: string
+    /** Who paid. One buyer can bring seven other people on a table. */
+    buyerName: string
+    buyerEmail: string
+    registrationId: string
+    /** False for an abandoned checkout that never paid. */
+    confirmed: boolean
+}
+
+/**
+ * One row per PERSON, not per ticket or per order.
+ *
+ * Why this exists: a tier called "Table - 8 Pax" sells ONE ticket admitting
+ * EIGHT people, so neither the attendee list (one row per ticket) nor the
+ * responses view (one row per order) can print a door list. The names live as
+ * per-attendee answers — registration_answers rows carrying an attendee_index —
+ * and this flattens them.
+ *
+ * Found by `system_role`, never by label. An organizer can rename "Attendee
+ * name" to anything, and someone's own hand-written question called "Name" is
+ * not one of these; matching on text would do both wrong.
+ *
+ * Cancelled registrations are excluded, abandoned ones are kept but flagged, so
+ * the door can see a booking that never completed rather than silently losing it.
+ */
+export async function getEventGuestList(eventId: string) {
+    const partnerId = await authorizeEvent(eventId)
+    if (!partnerId) return { error: 'Not authorized' }
+
+    const adminClient = createAdminClient()
+
+    const { data: roleQuestions } = await adminClient
+        .from('registration_questions')
+        .select('id, system_role')
+        .eq('event_id', eventId)
+        .not('system_role', 'is', null)
+
+    const nameQ = roleQuestions?.find(q => q.system_role === 'attendee_name')?.id
+    const emailQ = roleQuestions?.find(q => q.system_role === 'attendee_email')?.id
+
+    // Not an error: the organizer simply has not turned attendee names on.
+    // The caller renders nothing rather than an empty table.
+    if (!nameQ && !emailQ) return { rows: [] as GuestListRow[], enabled: false }
+
+    // Only the two questions we care about, filtered IN POSTGRES.
+    //
+    // Without the filter this pulls EVERY answer row for the event and discards
+    // most of them in JS. Measured on prod 2026-11-30: SINADYA RUN 2026 holds
+    // 13,066 answer rows across 635 registrations, so an event that size would
+    // ship ~13k rows over the wire to produce a few hundred names. With the
+    // filter it is two rows per person. `idx_registration_answers_question_id`
+    // already covers the predicate.
+    //
+    // The !inner is deliberate: a registration with none of these answers has
+    // nobody to list, so dropping it here is cheaper than carrying it back and
+    // skipping it in the loop below.
+    const roleIds = [nameQ, emailQ].filter(Boolean) as string[]
+
+    const { data: regs, error } = await adminClient
+        .from('event_registrations')
+        .select(`
+            id, guest_name, guest_email, status, is_confirmed,
+            tier:ticket_tiers ( name ),
+            user:users!event_registrations_user_id_fkey ( display_name, email ),
+            registration_answers!inner ( question_id, answer, attendee_index )
+        `)
+        .eq('event_id', eventId)
+        .neq('status', 'cancelled')
+        .in('registration_answers.question_id', roleIds)
+        .not('registration_answers.attendee_index', 'is', null)
+        .order('created_at', { ascending: true })
+
+    if (error) {
+        console.error('getEventGuestList error:', error)
+        return { error: 'Could not load the guest list.' }
+    }
+
+    const rows: GuestListRow[] = []
+    for (const r of (regs ?? []) as any[]) {
+        const buyerName = r.user?.display_name || r.guest_name || ''
+        const buyerEmail = r.user?.email || r.guest_email || ''
+
+        // Group this order's answers by the person they belong to. An answer
+        // with no attendee_index is order-level and belongs to nobody here.
+        const byPerson = new Map<number, { name?: string; email?: string }>()
+        for (const a of (r.registration_answers ?? []) as any[]) {
+            if (!a.attendee_index) continue
+            const slot = byPerson.get(a.attendee_index) ?? {}
+            if (a.question_id === nameQ) slot.name = a.answer ?? ''
+            if (a.question_id === emailQ) slot.email = a.answer ?? ''
+            byPerson.set(a.attendee_index, slot)
+        }
+
+        for (const [position, person] of [...byPerson.entries()].sort((a, b) => a[0] - b[0])) {
+            // Skip a slot the buyer left entirely blank rather than printing a
+            // nameless row the door cannot act on.
+            if (!person.name && !person.email) continue
+            rows.push({
+                position,
+                name: person.name ?? '',
+                email: person.email ?? '',
+                ticket: r.tier?.name ?? '',
+                buyerName,
+                buyerEmail,
+                registrationId: r.id,
+                confirmed: r.is_confirmed === true,
+            })
+        }
+    }
+
+    // Alphabetical: a door list is searched by the guest's name, not by who
+    // happened to book first.
+    rows.sort((a, b) => a.name.localeCompare(b.name))
+
+    return { rows, enabled: true }
+}

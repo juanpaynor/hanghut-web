@@ -127,6 +127,10 @@ export async function saveRegistrationQuestions(eventId: string, questions: Regi
                 // answer, so a section header is forced off -- the same
                 // reasoning as is_required just above.
                 per_attendee: q.question_type === 'section' ? false : !!q.per_attendee,
+                // Only ever set by "Collect every attendee's name". A partial
+                // index makes (event_id, system_role) unique, so an event can
+                // never end up with two questions claiming to hold the name.
+                system_role: q.system_role ?? null,
                 // Only keep pictures whose option still exists — a renamed or
                 // deleted option must not leave an orphan entry behind.
                 option_images: pruneOptionImages(q.option_images, cleanOptions(q.options)),
@@ -231,6 +235,7 @@ export async function getRegistrationQuestions(eventId: string): Promise<Registr
         // `?? false` not `|| false`: the column is missing entirely until the
         // migration lands, and an absent flag must read as off, never crash.
         per_attendee: q.per_attendee ?? false,
+        system_role: q.system_role ?? null,
     })) as RegistrationQuestion[]
 }
 

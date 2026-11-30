@@ -6,6 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EventStoryFrames } from '@/components/organizer/event-story-frames'
 import { EventForm } from '@/components/organizer/event-form'
 import { TicketTiersManager } from '@/components/organizer/ticket-tiers-manager'
+import { GuestListPanel } from '@/components/organizer/guest-list-panel'
 import { AttendeeManager } from '@/components/organizer/attendee-manager'
 import { MissingDetailsPanel } from '@/components/organizer/missing-details-panel'
 import { PromoCodeManager } from '@/components/organizer/promo-code-manager'
@@ -222,6 +223,11 @@ export function EventDashboardTabs({
                     on one event 55% of tickets were in that state. */}
                 <MissingDetailsPanel eventId={eventId} publicBaseUrl={baseUrl || undefined} />
                 <CheckInStats eventId={eventId} />
+                {/* Above the ticket-level list on purpose: on an event with
+                    multi-person tickets the per-TICKET list understates the room,
+                    so the per-PERSON list is the one the door actually wants.
+                    Renders nothing at all unless attendee names are collected. */}
+                <GuestListPanel eventId={eventId} />
                 <div className="border-t pt-8">
                     <h3 className="text-xl font-semibold mb-4">Attendee List</h3>
                     <AttendeeManager
@@ -282,6 +288,7 @@ export function EventDashboardTabs({
                                 passPercentageToCustomer={passPercentageToCustomer}
                                 fixedFeePerTicket={fixedFeePerTicket}
                                 initialDisplay={event?.layout_config?.tiers}
+                                eventQuestions={initialQuestions}
                             />
                         </div>
                         <div className="border-t pt-8">

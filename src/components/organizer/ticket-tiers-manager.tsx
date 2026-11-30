@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -23,7 +23,9 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import { Separator } from '@/components/ui/separator'
-import { Plus, Edit, Trash2, Ticket, DollarSign, Users, Star, X, Check, Sparkles, Loader2, Upload } from 'lucide-react'
+import { Plus, Edit, Trash2, Ticket, DollarSign, Users, Star, X, Check, Sparkles, Loader2, Upload, ClipboardList, AlertTriangle } from 'lucide-react'
+import { RegistrationQuestionsManager, RegistrationQuestion } from '@/components/organizer/registration-questions-manager'
+import { saveRegistrationQuestions } from '@/lib/organizer/registration-actions'
 import { createTicketTier, updateTicketTier, deleteTicketTier, uploadTierImage } from '@/lib/organizer/tier-actions'
 import { updateEventTierDisplay } from '@/lib/organizer/event-actions'
 import { useToast } from '@/hooks/use-toast'
@@ -37,6 +39,8 @@ interface TicketTier {
     price: number
     quantity_total: number
     quantity_sold: number
+    /** People admitted by ONE ticket. 1 normally; 8 for a "Table - 8 Pax". */
+    admits_count?: number | null
     min_per_order: number
     max_per_order: number
     sales_start: string | null
@@ -92,6 +96,16 @@ interface TicketTiersManagerProps {
     fixedFeePerTicket: number
     /** Current display config from event.layout_config.tiers. */
     initialDisplay?: TierDisplayConfig
+    /**
+     * The event's registration questions, read-only, so the Edit Ticket dialog
+     * can show which ones this ticket asks.
+     *
+     * READ-ONLY IS THE POINT. saveRegistrationQuestions() replaces the event's
+     * whole question set, so anything here that tried to write a partial list
+     * would silently delete the questions it did not know about. Editing stays
+     * in the Questions tab, which owns the full set.
+     */
+    eventQuestions?: RegistrationQuestion[]
 }
 
 export function TicketTiersManager({
@@ -102,8 +116,26 @@ export function TicketTiersManager({
     passPercentageToCustomer,
     fixedFeePerTicket,
     initialDisplay,
+    eventQuestions,
 }: TicketTiersManagerProps) {
     const { toast } = useToast()
+    /**
+     * A LIVE copy of the event's questions, not the prop.
+     *
+     * THE BUG THIS EXISTS FOR, found before shipping: the prop is loaded once
+     * by the server component. Add a question to ticket A, save, then without
+     * reloading the page open ticket B and save — the merge below folds in
+     * "every question not belonging to B", computed from the STALE prop, which
+     * has never heard of A's new question. It would be absent from the saved
+     * list, and saveRegistrationQuestions deletes whatever is absent. A's
+     * question would vanish with no error and no warning.
+     *
+     * saveRegistrationQuestions returns the full refreshed set, so each save
+     * reseeds this.
+     */
+    const [allQuestions, setAllQuestions] = useState<RegistrationQuestion[]>(eventQuestions ?? [])
+    useEffect(() => { setAllQuestions(eventQuestions ?? []) }, [eventQuestions])
+
     const [isDialogOpen, setIsDialogOpen] = useState(false)
     const [editingTier, setEditingTier] = useState<TicketTier | null>(null)
     const [isLoading, setIsLoading] = useState(false)
@@ -139,6 +171,7 @@ export function TicketTiersManager({
         description: '',
         price: '',
         quantity_total: '',
+        admits_count: '1',
         min_per_order: '1',
         max_per_order: '10',
         sales_start: '',
@@ -161,6 +194,7 @@ export function TicketTiersManager({
             description: '',
             price: '',
             quantity_total: '',
+        admits_count: '1',
             min_per_order: '1',
             max_per_order: '10',
             sales_start: '',
@@ -190,6 +224,7 @@ export function TicketTiersManager({
             description: tier.description || '',
             price: tier.price.toString(),
             quantity_total: tier.quantity_total.toString(),
+            admits_count: String(tier.admits_count ?? 1),
             min_per_order: tier.min_per_order.toString(),
             max_per_order: tier.max_per_order.toString(),
             sales_start: isoToManilaLocal(tier.sales_start),
@@ -260,6 +295,10 @@ export function TicketTiersManager({
                 description: formData.description,
                 price: parseFloat(formData.price),
                 quantity_total: parseInt(formData.quantity_total),
+                // Floor of 1: a blank or nonsense value must mean "an ordinary
+                // ticket", never 0, which would ask for nobody's details and
+                // make the tier impossible to attend.
+                admits_count: Math.min(100, Math.max(1, parseInt(formData.admits_count) || 1)),
                 min_per_order: parseInt(formData.min_per_order),
                 max_per_order: parseInt(formData.max_per_order),
                 // Empty means "no boundary", which must reach the database as
@@ -656,6 +695,23 @@ export function TicketTiersManager({
                                     />
                                 </div>
                                 <div className="grid gap-2">
+                                    <Label htmlFor="admits">People per ticket</Label>
+                                    <Input
+                                        id="admits"
+                                        type="number"
+                                        min={1}
+                                        max={100}
+                                        placeholder="1"
+                                        value={formData.admits_count}
+                                        onChange={(e) => setFormData({ ...formData, admits_count: e.target.value })}
+                                    />
+                                    <p className="text-[11px] text-muted-foreground">
+                                        {Number(formData.admits_count) > 1
+                                            ? `One ticket lets ${formData.admits_count} people in. Quantity above counts TICKETS, not people.`
+                                            : 'Leave at 1 for a normal ticket. Set 8 for a "Table \u2013 8 Pax".'}
+                                    </p>
+                                </div>
+                                <div className="grid gap-2">
                                     <Label htmlFor="min">Per order</Label>
                                     <div className="flex min-w-0 items-center gap-1.5">
                                         <Input
@@ -884,6 +940,91 @@ export function TicketTiersManager({
                             </div>
                         </div>
                     </div>
+
+                    {/* ── Questions for this ticket ────────────────────────
+                        The REAL question editor, mounted scoped to one ticket,
+                        rather than a second simplified one. Options, pictures,
+                        helper text and conditional rules therefore all behave
+                        identically to the Questions tab, because they ARE the
+                        Questions tab -- there is no second implementation to
+                        drift.
+
+                        Hidden while CREATING a tier: a question is scoped by
+                        tier id, and an unsaved tier has none yet. */}
+                    {eventQuestions && editingTier && (() => {
+                        const tierId = editingTier.id
+                        const keyOf = (q: RegistrationQuestion) => q.key || q.id || ''
+                        const mine = allQuestions.filter(q => (q.tier_ids ?? []).includes(tierId))
+                        const shared = mine.filter(q => (q.tier_ids ?? []).length > 1).length
+
+                        /**
+                         * MERGE, THEN SAVE. This is the whole reason for a custom
+                         * saveFn.
+                         *
+                         * saveRegistrationQuestions() is a full replace: it deletes
+                         * every row of the event not present in the list it is given.
+                         * This editor only holds ONE ticket's questions, so handing
+                         * that subset straight to it would delete every question
+                         * belonging to every other ticket, and every question asked
+                         * of everyone. The untouched ones are folded back in first.
+                         *
+                         * A question the organizer unticks this tier from stays in
+                         * `edited`, so it survives with its new scoping. One they
+                         * delete is absent from `edited` and was in `mine`, so it is
+                         * correctly removed.
+                         */
+                        const saveMerged = async (edited: RegistrationQuestion[]) => {
+                            const editedKeys = new Set(edited.map(keyOf))
+                            const untouched = allQuestions.filter(q =>
+                                !(q.tier_ids ?? []).includes(tierId) && !editedKeys.has(keyOf(q))
+                            )
+                            // Renumber across the whole merged set: the editor numbers
+                            // its own rows 0..n, which would collide with the others.
+                            const merged = [...untouched, ...edited].map((q, i) => ({
+                                ...q,
+                                display_order: i,
+                            }))
+                            const res = await saveRegistrationQuestions(eventId, merged)
+                            // Reseed from the server's full set so the NEXT
+                            // ticket's merge sees what this one just wrote.
+                            if (res && 'questions' in res && res.questions) {
+                                setAllQuestions(res.questions as RegistrationQuestion[])
+                            }
+                            return res
+                        }
+
+                        return (
+                            <div className="rounded-lg border bg-muted/30 p-4">
+                                {shared > 0 && (
+                                    <p className="mb-3 flex items-start gap-1.5 text-[11px] text-amber-700 dark:text-amber-500">
+                                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-px" />
+                                        {shared === 1 ? 'One question here is' : `${shared} questions here are`} also
+                                        asked for other tickets. Editing {shared === 1 ? 'it' : 'them'} changes those too.
+                                    </p>
+                                )}
+                                <RegistrationQuestionsManager
+                                    // Remount per ticket: the editor seeds its state
+                                    // once, so without this, opening a second ticket
+                                    // would show the first one's questions.
+                                    key={tierId}
+                                    eventId={eventId}
+                                    initialQuestions={mine}
+                                    // admits_count carried through so the "Each person attending"
+                                    // copy can quote the real number instead of a guess.
+                                    tiers={tiers.map(t => ({ id: t.id, name: t.name, admits_count: t.admits_count }))}
+                                    saveFn={saveMerged}
+                                    showFormSettings={false}
+                                    newQuestionDefaults={{ tier_ids: [tierId], per_attendee: true }}
+                                    heading="Questions for this ticket"
+                                    subheading="Asked at checkout, once someone has picked this ticket. New questions start set to this ticket and asked once per ticket — both can be changed under the question."
+                                />
+                                <p className="mt-3 text-[11px] text-muted-foreground">
+                                    Questions save with their own <strong>Save Questions</strong> button,
+                                    separately from <strong>Update Tier</strong>.
+                                </p>
+                            </div>
+                        )
+                    })()}
 
                     <DialogFooter>
                         <Button

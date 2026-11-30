@@ -27,6 +27,16 @@ export default async function CheckoutPage({
     const supabase = await createClient()
 
     // Run event fetch, auth check, and subscriber discount check in parallel
+    // `ticket_tiers (*)` and `registration_questions (*)` below are `*` on
+    // purpose, not laziness. A named column list fails the ENTIRE query when one
+    // of its columns does not exist, which couples this deploy to the migration:
+    // ship the page first and CHECKOUT 500s FOR EVERY BUYER ON EVERY EVENT. With
+    // `*` a column that has not landed yet simply arrives undefined, and every
+    // consumer already treats that as the default. Both tables are a handful of
+    // small rows per event, so the over-fetch costs nothing.
+    //
+    // NOTE: the comment lives out here because a /* */ inside the template
+    // string is sent to PostgREST as part of the select and breaks the query.
     const [eventResult, userResult, subscriberDiscountResult] = await Promise.all([
         supabase
             .from('events')
@@ -54,14 +64,7 @@ export default async function CheckoutPage({
                     custom_percentage,
                     custom_tos
                 ),
-                ticket_tiers (
-                    id,
-                    name,
-                    price,
-                    quantity_total,
-                    quantity_sold,
-                    is_active
-                ),
+                ticket_tiers (*),
                 event_terms_documents (
                     id,
                     title,
