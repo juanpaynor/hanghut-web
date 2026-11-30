@@ -69,20 +69,7 @@ export default async function CheckoutPage({
                     is_required,
                     display_order
                 ),
-                registration_questions (
-                    id,
-                    label,
-                    question_type,
-                    options,
-                    is_required,
-                    display_order,
-                    help_text,
-                    help_image_url,
-                    depends_on_question_id,
-                    depends_on_values,
-                    tier_ids,
-                    option_images
-                )
+                registration_questions (*)
             `)
             .eq('id', eventId)
             .single(),

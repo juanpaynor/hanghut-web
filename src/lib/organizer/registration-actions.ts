@@ -123,6 +123,10 @@ export async function saveRegistrationQuestions(eventId: string, questions: Regi
                 depends_on_question_id: dependsOnId && dependsOnId !== id ? dependsOnId : null,
                 depends_on_values: (q.depends_on_values || []).length > 0 ? q.depends_on_values : null,
                 tier_ids: (q.tier_ids || []).length > 0 ? q.tier_ids : null,
+                // Per-ticket only makes sense for a question that takes an
+                // answer, so a section header is forced off -- the same
+                // reasoning as is_required just above.
+                per_attendee: q.question_type === 'section' ? false : !!q.per_attendee,
                 // Only keep pictures whose option still exists — a renamed or
                 // deleted option must not leave an orphan entry behind.
                 option_images: pruneOptionImages(q.option_images, cleanOptions(q.options)),
@@ -224,6 +228,9 @@ export async function getRegistrationQuestions(eventId: string): Promise<Registr
         depends_on_values: q.depends_on_values || [],
         tier_ids: q.tier_ids || [],
         option_images: q.option_images || {},
+        // `?? false` not `|| false`: the column is missing entirely until the
+        // migration lands, and an absent flag must read as off, never crash.
+        per_attendee: q.per_attendee ?? false,
     })) as RegistrationQuestion[]
 }
 

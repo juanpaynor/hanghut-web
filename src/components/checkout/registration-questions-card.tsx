@@ -8,6 +8,7 @@ import { RegistrationFileInput } from '@/components/events/registration-file-inp
 import { QuestionHelp } from '@/components/events/question-help'
 import { isSectionBlock } from '@/lib/events/question-visibility'
 import { OptionImagePicker, hasOptionImages } from '@/components/events/option-image-picker'
+import { answerKey, fieldId } from '@/lib/events/attendee-answer-key'
 
 interface RegistrationQuestion {
     id: string
@@ -20,6 +21,7 @@ interface RegistrationQuestion {
     help_image_url?: string | null
     tier_ids?: string[] | null
     option_images?: Record<string, string> | null
+    per_attendee?: boolean | null
 }
 
 interface Props {
@@ -42,6 +44,15 @@ interface Props {
      * what `bare` leaves behind.
      */
     bare?: boolean
+    /**
+     * Which ticket in the order this block is collecting for, 1-based.
+     *
+     * Omitted (the default) means order-level: one set of answers for the whole
+     * purchase, exactly as before. Set, and every answer in this block is
+     * namespaced by `answerKey` so N blocks can share one question id without
+     * overwriting each other.
+     */
+    attendeeIndex?: number
 }
 
 /**
@@ -50,15 +61,21 @@ interface Props {
  * approval / custom questions don't ship this code. The parent still owns
  * `regAnswers` and feeds it to the payment flow — behavior is unchanged.
  */
-export function RegistrationQuestionsCard({ eventId, registrationQuestions, regAnswers, setRegAnswers, requireApproval, tierOnly, bare }: Props) {
+export function RegistrationQuestionsCard({ eventId, registrationQuestions, regAnswers, setRegAnswers, requireApproval, tierOnly, bare, attendeeIndex }: Props) {
     const fields = (
             <div className="space-y-5">
-                {registrationQuestions.map((q) => (
-                    <div key={q.id} className="space-y-2">
+                {registrationQuestions.map((q) => {
+                    // `ak` addresses this question's ANSWER, `fid` its DOM node.
+                    // Both carry the attendee index when there is one; see
+                    // attendee-answer-key.ts for why they are not the same string.
+                    const ak = answerKey(q.id, attendeeIndex)
+                    const fid = fieldId(q.id, attendeeIndex)
+                    return (
+                    <div key={ak} className="space-y-2">
                         {isSectionBlock(q) ? (
                             <h4 className="text-base font-semibold tracking-tight">{q.label}</h4>
                         ) : (
-                            <Label htmlFor={`q_${q.id}`}>
+                            <Label htmlFor={fid}>
                                 {q.label}
                                 {q.is_required && <span className="text-destructive ml-1">*</span>}
                             </Label>
@@ -72,17 +89,17 @@ export function RegistrationQuestionsCard({ eventId, registrationQuestions, regA
                                 images={q.option_images as Record<string, string>}
                                 multiple={q.question_type === 'multi_choice'}
                                 value={q.question_type === 'multi_choice'
-                                    ? (Array.isArray(regAnswers[q.id]) ? regAnswers[q.id] : [])
-                                    : (regAnswers[q.id] ?? '')}
-                                onChange={(v) => setRegAnswers(prev => ({ ...prev, [q.id]: v }))}
+                                    ? (Array.isArray(regAnswers[ak]) ? regAnswers[ak] : [])
+                                    : (regAnswers[ak] ?? '')}
+                                onChange={(v) => setRegAnswers(prev => ({ ...prev, [ak]: v }))}
                             />
                         )}
 
                         {!hasOptionImages(q.option_images) && q.question_type === 'dropdown' && q.options && (
                             <select
-                                id={`q_${q.id}`}
-                                value={regAnswers[q.id] ?? ''}
-                                onChange={(e) => setRegAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
+                                id={fid}
+                                value={regAnswers[ak] ?? ''}
+                                onChange={(e) => setRegAnswers(prev => ({ ...prev, [ak]: e.target.value }))}
                                 className="w-full rounded-md border border-input bg-muted/30 px-3 py-2 text-sm ring-offset-background focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                             >
                                 <option value="">Choose…</option>
@@ -92,10 +109,10 @@ export function RegistrationQuestionsCard({ eventId, registrationQuestions, regA
 
                         {q.question_type === 'date' && (
                             <Input
-                                id={`q_${q.id}`}
+                                id={fid}
                                 type="date"
-                                value={regAnswers[q.id] ?? ''}
-                                onChange={(e) => setRegAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
+                                value={regAnswers[ak] ?? ''}
+                                onChange={(e) => setRegAnswers(prev => ({ ...prev, [ak]: e.target.value }))}
                                 className="bg-muted/30"
                             />
                         )}
@@ -104,31 +121,31 @@ export function RegistrationQuestionsCard({ eventId, registrationQuestions, regA
                             <RegistrationFileInput
                                 eventId={eventId}
                                 questionId={q.id}
-                                value={regAnswers[q.id] ?? ''}
-                                onChange={(v) => setRegAnswers(prev => ({ ...prev, [q.id]: v }))}
+                                value={regAnswers[ak] ?? ''}
+                                onChange={(v) => setRegAnswers(prev => ({ ...prev, [ak]: v }))}
                             />
                         )}
                         {(q.question_type === 'short_text' || q.question_type === 'url' || q.question_type === 'social_profile' || q.question_type === 'company') && (
                             <Input
-                                id={`q_${q.id}`}
+                                id={fid}
                                 placeholder={
                                     q.question_type === 'url' ? 'https://...'
                                     : q.question_type === 'social_profile' ? '@username'
                                     : q.question_type === 'company' ? 'Company name'
                                     : ''
                                 }
-                                value={regAnswers[q.id] ?? ''}
-                                onChange={(e) => setRegAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
+                                value={regAnswers[ak] ?? ''}
+                                onChange={(e) => setRegAnswers(prev => ({ ...prev, [ak]: e.target.value }))}
                                 className="bg-muted/30"
                             />
                         )}
                         {q.question_type === 'long_text' && (
                             <textarea
-                                id={`q_${q.id}`}
+                                id={fid}
                                 rows={3}
                                 className="w-full rounded-md border border-input bg-muted/30 px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                                value={regAnswers[q.id] ?? ''}
-                                onChange={(e) => setRegAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
+                                value={regAnswers[ak] ?? ''}
+                                onChange={(e) => setRegAnswers(prev => ({ ...prev, [ak]: e.target.value }))}
                             />
                         )}
                         {!hasOptionImages(q.option_images) && q.question_type === 'single_choice' && q.options && (
@@ -137,10 +154,10 @@ export function RegistrationQuestionsCard({ eventId, registrationQuestions, regA
                                     <Label key={opt} className="flex items-center gap-3 cursor-pointer font-normal">
                                         <input
                                             type="radio"
-                                            name={`q_${q.id}`}
+                                            name={fid}
                                             value={opt}
-                                            checked={regAnswers[q.id] === opt}
-                                            onChange={() => setRegAnswers(prev => ({ ...prev, [q.id]: opt }))}
+                                            checked={regAnswers[ak] === opt}
+                                            onChange={() => setRegAnswers(prev => ({ ...prev, [ak]: opt }))}
                                             className="h-4 w-4 text-primary"
                                         />
                                         {opt}
@@ -154,12 +171,12 @@ export function RegistrationQuestionsCard({ eventId, registrationQuestions, regA
                                     <Label key={opt} className="flex items-center gap-3 cursor-pointer font-normal">
                                         <input
                                             type="checkbox"
-                                            checked={Array.isArray(regAnswers[q.id]) && regAnswers[q.id].includes(opt)}
+                                            checked={Array.isArray(regAnswers[ak]) && regAnswers[ak].includes(opt)}
                                             onChange={(e) => {
-                                                const current: string[] = Array.isArray(regAnswers[q.id]) ? regAnswers[q.id] : []
+                                                const current: string[] = Array.isArray(regAnswers[ak]) ? regAnswers[ak] : []
                                                 setRegAnswers(prev => ({
                                                     ...prev,
-                                                    [q.id]: e.target.checked
+                                                    [ak]: e.target.checked
                                                         ? [...current, opt]
                                                         : current.filter(v => v !== opt)
                                                 }))
@@ -175,15 +192,16 @@ export function RegistrationQuestionsCard({ eventId, registrationQuestions, regA
                             <Label className="flex items-center gap-3 cursor-pointer font-normal">
                                 <input
                                     type="checkbox"
-                                    checked={!!regAnswers[q.id]}
-                                    onChange={(e) => setRegAnswers(prev => ({ ...prev, [q.id]: e.target.checked }))}
+                                    checked={!!regAnswers[ak]}
+                                    onChange={(e) => setRegAnswers(prev => ({ ...prev, [ak]: e.target.checked }))}
                                     className="h-4 w-4 rounded text-primary"
                                 />
                                 {q.label}
                             </Label>
                         )}
                     </div>
-                ))}
+                    )
+                })}
                 {requireApproval && (
                     <div className="flex items-start gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
                         <span className="text-base leading-none">⏳</span>

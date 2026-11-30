@@ -9,7 +9,7 @@ import { Card } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
     Plus, Trash2, GripVertical, ChevronUp, ChevronDown, Loader2,
-    Settings2, ImagePlus, X, GitBranch, Ticket, Rows3, Layers, ClipboardList,
+    Settings2, ImagePlus, X, GitBranch, Ticket, Rows3, Layers, ClipboardList, Users,
 } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { Switch } from '@/components/ui/switch'
@@ -42,6 +42,13 @@ export interface RegistrationQuestion {
     tier_ids?: string[]
     /** A picture per option, keyed by the option's label. */
     option_images?: Record<string, string>
+    /**
+     * Ask this once for EVERY ticket in the order instead of once per purchase.
+     *
+     * The case it exists for: a festival selling a tier that includes a drink
+     * needs each holder's own choice, not one for the whole group.
+     */
+    per_attendee?: boolean
 }
 
 const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
@@ -643,6 +650,29 @@ export function RegistrationQuestionsManager({
                                                     )
                                                 })}
                                             </div>
+                                        </div>
+                                    )}
+
+                                    {/* Per-attendee. Hidden on a section header, which
+                                        takes no answer and so cannot be per-ticket. */}
+                                    {q.question_type !== 'section' && (
+                                        <div className="flex items-start justify-between gap-4 rounded-lg border p-3">
+                                            <div className="min-w-0">
+                                                <Label className="text-xs flex items-center gap-1.5">
+                                                    <Users className="h-3.5 w-3.5" /> Ask this for every ticket
+                                                </Label>
+                                                <p className="mt-1 text-[11px] text-muted-foreground">
+                                                    Off: asked once per order, however many tickets they buy.
+                                                    On: asked separately for each ticket, so someone buying four
+                                                    answers it four times. Use this for anything personal to the
+                                                    ticket holder, like a drink choice, a meal or a shirt size.
+                                                </p>
+                                            </div>
+                                            <Switch
+                                                className="shrink-0"
+                                                checked={!!q.per_attendee}
+                                                onCheckedChange={(v) => updateQuestion(index, { per_attendee: v })}
+                                            />
                                         </div>
                                     )}
 

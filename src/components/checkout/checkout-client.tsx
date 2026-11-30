@@ -27,6 +27,7 @@ import { CheckCircle2, ClipboardList, Armchair } from 'lucide-react'
 import { formatEventShortWithEnd } from '@/lib/datetime'
 import { useSeatHoldTimer, SeatHoldTimer } from '@/components/events/seat-hold-timer'
 import { visibleQuestions, tierOnlyQuestions, isSectionBlock } from '@/lib/events/question-visibility'
+import { answerKey } from '@/lib/events/attendee-answer-key'
 import {
     answersToFormState,
     fetchResumableRegistration,
@@ -58,6 +59,8 @@ interface RegistrationQuestion {
     depends_on_values?: string[] | null
     tier_ids?: string[] | null
     option_images?: Record<string, string> | null
+    /** Ask this once per TICKET rather than once per order. */
+    per_attendee?: boolean | null
 }
 
 interface SubscriberDiscount {
@@ -167,12 +170,81 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
      * A buyer who has not registered (approval events, or a direct checkout
      * link) gets the full set that applies to their tier.
      */
-    const questionsToAsk = useMemo(
-        () => approvedRegistrationId
-            ? tierOnlyQuestions(sortedQuestions, regAnswers, tier.id)
-            : visibleQuestions(sortedQuestions, regAnswers, tier.id),
-        [approvedRegistrationId, sortedQuestions, regAnswers, tier.id]
+    const questionsToAsk = useMemo(() => {
+        const all = visibleQuestions(sortedQuestions, regAnswers, tier.id)
+        if (!approvedRegistrationId) return all
+
+        // The buyer already registered, so normally only the questions that
+        // depend on the ticket they just picked are asked again here.
+        //
+        // PER-ATTENDEE QUESTIONS ARE THE EXCEPTION, and they have to be. The
+        // register step runs on the event page, before a quantity exists, so it
+        // can only ever collect ONE answer. A question asked once per ticket
+        // therefore cannot be finished there -- checkout is the first and only
+        // place that knows there are four tickets. Leaving them out here is how
+        // a non-tier-scoped per-ticket question (an attendee's name, say) would
+        // silently collect one answer for a party of four.
+        const tierOnly = tierOnlyQuestions(sortedQuestions, regAnswers, tier.id)
+        const seen = new Set(tierOnly.map(q => q.id))
+        const perAttendeeExtras = all.filter(q => q.per_attendee && !seen.has(q.id))
+        return [...tierOnly, ...perAttendeeExtras]
+            .sort((a, b) => a.display_order - b.display_order)
+    }, [approvedRegistrationId, sortedQuestions, regAnswers, tier.id])
+
+    /**
+     * Order-level vs per-ticket.
+     *
+     * A per-attendee question is asked once for every ticket in the order --
+     * a festival wants each holder's own drink choice, not one for the group.
+     * 72% of orders are a single ticket, where the two are identical, so the
+     * split has to collapse to exactly today's behaviour at quantity 1: with
+     * one ticket there is one block, and it reads the same as it always did.
+     *
+     * A section header is never per-attendee: it takes no answer, so repeating
+     * it per ticket would just print the same heading N times.
+     */
+    const orderQuestions = useMemo(
+        () => questionsToAsk.filter(q => !q.per_attendee || isSectionBlock(q)),
+        [questionsToAsk]
     )
+    const attendeeQuestions = useMemo(
+        () => questionsToAsk.filter(q => q.per_attendee && !isSectionBlock(q)),
+        [questionsToAsk]
+    )
+    /** 1..quantity. One slot per ticket being bought. */
+    const attendeeSlots = useMemo(
+        () => Array.from({ length: Math.max(1, quantity) }, (_, i) => i + 1),
+        [quantity]
+    )
+
+    /**
+     * Ticket 1 inherits whatever the register step already collected.
+     *
+     * Without this, a buyer who answered "Drink: Beer" on the event page would
+     * be shown an empty "Ticket 1 of 4 — Drink" at checkout and have to answer
+     * the same question again. The register step's single answer is exactly
+     * ticket 1's, so it is seeded rather than re-asked.
+     *
+     * Settles after one pass: the guard only writes a slot that is still
+     * undefined, and an unchanged object is returned by reference so no further
+     * render is triggered.
+     */
+    useEffect(() => {
+        if (attendeeQuestions.length === 0) return
+        setRegAnswers(prev => {
+            let changed = false
+            const next = { ...prev }
+            for (const q of attendeeQuestions) {
+                const slot = answerKey(q.id, 1)
+                const existing = prev[q.id]
+                if (next[slot] === undefined && existing !== undefined && existing !== '') {
+                    next[slot] = existing
+                    changed = true
+                }
+            }
+            return changed ? next : prev
+        })
+    }, [attendeeQuestions])
 
     /** Serialise an answer the way registration_answers stores it. */
     const answerText = (v: any): string =>
@@ -497,15 +569,33 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
         // screen — a question hidden by its tier or its condition was never
         // asked, so it cannot be missing.
         if (questionsToAsk.length > 0) {
-            for (const q of questionsToAsk) {
-                if (q.is_required && !isSectionBlock(q)) {
-                    const val = regAnswers[q.id]
-                    const empty = val === undefined || val === null || val === '' ||
-                        (Array.isArray(val) && val.length === 0)
-                    if (empty) {
+            const isEmpty = (val: any) =>
+                val === undefined || val === null || val === '' ||
+                (Array.isArray(val) && val.length === 0)
+
+            for (const q of orderQuestions) {
+                if (q.is_required && !isSectionBlock(q) && isEmpty(regAnswers[q.id])) {
+                    toast({
+                        title: "Required Field Missing",
+                        description: `"${q.label}" is required.`,
+                        variant: "destructive"
+                    })
+                    return
+                }
+            }
+
+            // Per-attendee questions are required for EVERY ticket, and the
+            // message has to say which one -- "\"Drink\" is required" on a
+            // 4-ticket order leaves the buyer hunting through four identical
+            // blocks for the one they missed.
+            for (const idx of attendeeSlots) {
+                for (const q of attendeeQuestions) {
+                    if (q.is_required && isEmpty(regAnswers[answerKey(q.id, idx)])) {
                         toast({
                             title: "Required Field Missing",
-                            description: `"${q.label}" is required.`,
+                            description: attendeeSlots.length > 1
+                                ? `"${q.label}" is required for ticket ${idx} of ${attendeeSlots.length}.`
+                                : `"${q.label}" is required.`,
                             variant: "destructive"
                         })
                         return
@@ -547,11 +637,21 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
             // the required questions server-side, tier-scoped ones included.
             const needsRegistration = requireApproval || questionsToAsk.length > 0
             if (needsRegistration && !registrationId) {
+                // submit_event_request enforces required questions server-side
+                // and knows nothing about attendee slots, so a per-attendee
+                // question is represented here by TICKET 1's answer. That keeps
+                // the server-side required check honest (it would otherwise
+                // refuse an order whose answers are all in the per-attendee
+                // slots) and leaves a sensible order-level value -- ticket 1 is
+                // the buyer in practice. The full per-ticket set is written
+                // immediately after, in step 1b.
                 const answers = questionsToAsk
                     .filter(q => !isSectionBlock(q))
                     .map(q => ({
                         question_id: q.id,
-                        answer: regAnswers[q.id] ?? null,
+                        answer: (q.per_attendee
+                            ? regAnswers[answerKey(q.id, 1)]
+                            : regAnswers[q.id]) ?? null,
                     }))
 
                 const { data: regResult, error: regError } = await supabase.rpc('submit_event_request', {
@@ -604,10 +704,28 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
             // submit_event_request: that call deletes every existing answer
             // before rewriting, which would throw away everything the register
             // step collected.
-            const tierAnswers = questionsToAsk
-                .filter(q => !isSectionBlock(q) && (q.tier_ids ?? []).length > 0)
-                .map(q => ({ question_id: q.id, answer: answerText(regAnswers[q.id]) }))
-                .filter(a => a.answer.trim() !== '')
+            // Order-level tier questions: one row each, no attendee_index.
+            const tierAnswers: Array<{ question_id: string; answer: string; attendee_index?: number }> =
+                questionsToAsk
+                    .filter(q => !isSectionBlock(q) && (q.tier_ids ?? []).length > 0 && !q.per_attendee)
+                    .map(q => ({ question_id: q.id, answer: answerText(regAnswers[q.id]) }))
+                    .filter(a => a.answer.trim() !== '')
+
+            // Per-attendee questions: one row per ticket, carrying its position.
+            //
+            // Sent for EVERY per-attendee question, tier-scoped or not. The
+            // order-level branch above is restricted to tier-scoped questions
+            // because the others were already saved by submit_event_request /
+            // the register step -- but a per-attendee question has N-1 answers
+            // that no earlier call could possibly have stored, so it always
+            // needs this pass.
+            for (const idx of attendeeSlots) {
+                for (const q of attendeeQuestions) {
+                    const answer = answerText(regAnswers[answerKey(q.id, idx)])
+                    if (answer.trim() === '') continue
+                    tierAnswers.push({ question_id: q.id, answer, attendee_index: idx })
+                }
+            }
 
             if (approvedRegistrationId && registrationId && tierAnswers.length > 0) {
                 const { error: answerError } = await supabase.rpc('upsert_registration_answers', {
@@ -1045,15 +1163,69 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
 
                 {/* Registration Questions — hidden when the buyer already answered
                     them in the pre-checkout Register step (approvedRegistrationId set) */}
-                {questionsToAsk.length > 0 && (
+                {orderQuestions.length > 0 && (
                     <RegistrationQuestionsCard
                         eventId={event.id}
-                        registrationQuestions={questionsToAsk}
+                        registrationQuestions={orderQuestions}
                         regAnswers={regAnswers}
                         setRegAnswers={setRegAnswers}
-                        requireApproval={requireApproval}
+                        requireApproval={requireApproval && attendeeQuestions.length === 0}
                         tierOnly={!!approvedRegistrationId}
                     />
+                )}
+
+                {/* One block per ticket.
+                    At quantity 1 the heading says "Your ticket" rather than
+                    "Ticket 1 of 1", which would read as a bug to the 72% of
+                    buyers who only ever see one. */}
+                {attendeeQuestions.length > 0 && (
+                    <Card className="border-border/50 shadow-xs">
+                        <CardHeader>
+                            <CardTitle className="flex items-center gap-2 text-primary">
+                                <ClipboardList className="w-5 h-5" />
+                                {attendeeSlots.length > 1 ? 'Details for each ticket' : 'A few more details'}
+                            </CardTitle>
+                            <CardDescription>
+                                {attendeeSlots.length > 1
+                                    ? `You're buying ${attendeeSlots.length} tickets. Please answer for each one.`
+                                    : 'These apply to the ticket you picked.'}
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="space-y-6">
+                            {attendeeSlots.map((idx) => (
+                                <div
+                                    key={idx}
+                                    className={attendeeSlots.length > 1
+                                        ? 'rounded-lg border border-border/60 bg-muted/20 p-4 space-y-4'
+                                        : 'space-y-4'}
+                                >
+                                    {attendeeSlots.length > 1 && (
+                                        <p className="text-sm font-semibold">
+                                            Ticket {idx} of {attendeeSlots.length}
+                                            {selectedSeats?.[idx - 1]?.label
+                                                ? ` · Seat ${selectedSeats[idx - 1].label}`
+                                                : ''}
+                                        </p>
+                                    )}
+                                    <RegistrationQuestionsCard
+                                        eventId={event.id}
+                                        registrationQuestions={attendeeQuestions}
+                                        regAnswers={regAnswers}
+                                        setRegAnswers={setRegAnswers}
+                                        requireApproval={false}
+                                        attendeeIndex={idx}
+                                        bare
+                                    />
+                                </div>
+                            ))}
+                            {requireApproval && (
+                                <div className="flex items-start gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                                    <span className="text-base leading-none">⏳</span>
+                                    <p>This event requires organizer approval. After submitting, you&apos;ll be notified by email when your registration is reviewed.</p>
+                                </div>
+                            )}
+                        </CardContent>
+                    </Card>
                 )}
 
                 {/* 2. Promo + Terms — moved out of the summary so the summary stays

@@ -200,7 +200,18 @@ function RegistrationCard({
                                 const filePath = isFile ? parseFileAnswerClient(a.answer)?.path : undefined
                                 return (
                                     <div key={i} className="bg-muted/50 rounded p-2">
-                                        <p className="text-xs font-medium text-muted-foreground">{labelFor(a.question_id)}</p>
+                                        <p className="text-xs font-medium text-muted-foreground">
+                                            {labelFor(a.question_id)}
+                                            {/* A per-attendee question returns one row per
+                                                ticket, all with the same label. Without the
+                                                ticket number this list reads as the same
+                                                question answered four times by accident. */}
+                                            {a.attendee_index ? (
+                                                <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold">
+                                                    Ticket {a.attendee_index}
+                                                </span>
+                                            ) : null}
+                                        </p>
                                         {isFile ? (
                                             <RegistrationFileLink
                                                 eventId={reg.event_id}

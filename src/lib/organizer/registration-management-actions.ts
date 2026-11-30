@@ -38,7 +38,7 @@ export interface EventRegistration {
      * per answer: 2,061 rows for one 521-person event, ~92% of a 210 kB payload
      * being the same four strings. Labels now travel once, in `questions`.
      */
-    answers: { question_id: string; answer: any }[]
+    answers: { question_id: string; answer: any; attendee_index?: number | null }[]
 }
 
 /** Sent ONCE per response, not once per answer. */
@@ -228,7 +228,7 @@ export async function getEventRegistrations(
             created_at,
             is_confirmed,
             user:users!event_registrations_user_id_fkey ( display_name, email ),
-            registration_answers ( question_id, answer )
+            registration_answers ( question_id, answer, attendee_index )
         `,
             { count: 'exact' }
         )
@@ -302,6 +302,11 @@ export async function getEventRegistrations(
         answers: (r.registration_answers || []).map((a: any) => ({
             question_id: a.question_id,
             answer: a.answer,
+            // Which ticket in the order this answer belongs to, or null for an
+            // order-level one. A per-attendee question has several rows sharing
+            // one question_id, so anything keying a map by question_id alone
+            // silently keeps whichever row came back last.
+            attendee_index: a.attendee_index ?? null,
         })),
     }))
 
@@ -542,7 +547,7 @@ async function loadExportBundle(
                 id, guest_email, guest_name, status, created_at, is_confirmed,
                 tier:ticket_tiers ( name ),
                 user:users!event_registrations_user_id_fkey ( display_name, email ),
-                registration_answers ( question_id, answer )
+                registration_answers ( question_id, answer, attendee_index )
             `
             )
             .eq('event_id', eventId)
@@ -675,9 +680,56 @@ async function loadExportBundle(
             truncated,
             questions: cols.map(q => ({ id: q.id, label: q.label })),
             rows: rows.map((r: any) => {
-                const byQuestion = new Map<string, any>(
-                    (r.registration_answers || []).map((a: any) => [a.question_id, a.answer])
-                )
+                // GROUPED, not keyed.
+                //
+                // This used to be `new Map(answers.map(a => [a.question_id, a.answer]))`,
+                // which keeps the LAST row for a question id and discards the
+                // rest. That was correct while every question had exactly one
+                // answer per registration. A per-attendee question has one row
+                // per ticket, all sharing a question id -- so on a 4-ticket
+                // order that Map silently threw away three of the four drink
+                // choices, and the CSV the organizer hands the bar would have
+                // been quietly wrong with nothing to notice.
+                const byQuestion = new Map<string, { index: number | null; answer: any }[]>()
+                for (const a of (r.registration_answers || []) as any[]) {
+                    const list = byQuestion.get(a.question_id) ?? []
+                    list.push({ index: a.attendee_index ?? null, answer: a.answer })
+                    byQuestion.set(a.question_id, list)
+                }
+
+                /**
+                 * One cell for one question.
+                 *
+                 * Order-level questions render exactly as before, so every
+                 * existing export is byte-identical. A per-attendee question
+                 * renders every ticket's answer, labelled, in ticket order:
+                 *
+                 *     1: Beer | 2: Wine | 3: Beer
+                 *
+                 * One column per question rather than one per question per
+                 * ticket, because the column count would otherwise depend on
+                 * the largest order in the event and shift every time someone
+                 * buys more tickets.
+                 */
+                const cell = (questionId: string, full = false): string => {
+                    const list = byQuestion.get(questionId) ?? []
+                    if (list.length === 0) return displayAnswer(undefined, full)
+
+                    const perTicket = list
+                        .filter(x => x.index !== null)
+                        .sort((a, b) => (a.index as number) - (b.index as number))
+
+                    // No per-ticket rows: an ordinary question, unchanged.
+                    if (perTicket.length === 0) return displayAnswer(list[0].answer, full)
+
+                    // A single ticket needs no "1:" prefix -- it would read as
+                    // noise on the 72% of orders that are one ticket.
+                    if (perTicket.length === 1) return displayAnswer(perTicket[0].answer, full)
+
+                    return perTicket
+                        .map(x => `${x.index}: ${displayAnswer(x.answer, full)}`)
+                        .join(' | ')
+                }
                 const email = r.user?.email || r.guest_email || ''
                 return {
                     name: r.user?.display_name || r.guest_name || '',
@@ -692,8 +744,8 @@ async function loadExportBundle(
                         year: 'numeric', month: 'short', day: 'numeric',
                         hour: '2-digit', minute: '2-digit',
                     }),
-                    answers: cols.map(q => displayAnswer(byQuestion.get(q.id))),
-                    answersFull: cols.map(q => displayAnswer(byQuestion.get(q.id), true)),
+                    answers: cols.map(q => cell(q.id)),
+                    answersFull: cols.map(q => cell(q.id, true)),
                 }
             }),
         },
