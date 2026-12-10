@@ -743,11 +743,76 @@ serve(async (req) => {
         let partnerXenditAccountId: string | null = null
         let partnerCustomTos: string | null = null
         if (organizerId) {
-            const { data: partner } = await supabaseClient
+            // `status` added 2026-12-05 for the money gate below.
+            const { data: partner, error: partnerError } = await supabaseClient
                 .from('partners')
-                .select('custom_percentage, pass_fixed_to_customer, pass_percentage_to_customer, fixed_fee_per_ticket, xendit_account_id, use_main_wallet, xendit_cards_gcash_live, custom_tos')
+                .select('custom_percentage, pass_fixed_to_customer, pass_percentage_to_customer, fixed_fee_per_ticket, xendit_account_id, use_main_wallet, xendit_cards_gcash_live, custom_tos, status')
                 .eq('id', organizerId)
                 .single()
+
+            // ── THE MONEY GATE ──────────────────────────────────────────────
+            //
+            // Until now NOTHING in this function looked at partners.status. An
+            // unapproved partner with a live paid event could take money, and
+            // with no xendit_account_id the charge lands in HANGHUT'S OWN
+            // WALLET -- our money to find and hand back, not theirs to refund.
+            //
+            // Nothing is leaking today and we checked rather than assumed:
+            // on 2026-12-05 the 9 pending and 2 rejected partners hold ZERO
+            // live events and ZERO live paid events between them. This exists
+            // because the app is about to let any of 893 users create events
+            // (team_comms #399/#405), and it is the gate that has to be
+            // standing BEFORE that ships, not after.
+            //
+            // THREE DELIBERATE CHOICES:
+            //
+            // 1. PAID ORDERS ONLY. `unitPrice > 0`. A free RSVP moves no money,
+            //    so there is nothing to protect, and refusing one would strand
+            //    attendees of an event that is already live. A pending partner
+            //    should not have a live event at all -- #403 decided they are
+            //    draft-only -- so this is a backstop, not the primary control.
+            //
+            // 2. status = 'approved' ALONE. NOT xendit_account_id, and NOT
+            //    kyc_status. 378 approved partner-events legitimately have no
+            //    Xendit account because they run on the main wallet, and
+            //    gating on that would kill every one of them. KYC gates the
+            //    PAYOUT, never the sale -- Rich's call, relayed in #403.
+            //
+            // 3. A READ FAILURE LETS THE SALE THROUGH. Deliberate, and the
+            //    uncomfortable one. Failing closed on a transient error would
+            //    take down paid checkout for the whole platform during an
+            //    on-sale, to guard against a case that currently has zero
+            //    exposure. A row that comes back and says "pending" is a
+            //    different thing from a row we could not read, and only the
+            //    first is a decision. The error is logged loudly so it cannot
+            //    pass unnoticed.
+            //    A MISSING row still refuses: events.organizer_id has an FK to
+            //    partners and 0 of 509 events are orphaned, so "no row, no
+            //    error" is not a state that should exist.
+            if (unitPrice > 0) {
+                if (partnerError) {
+                    console.error(
+                        '⚠️ MONEY GATE COULD NOT READ partners.status — ALLOWING SALE. organizer:',
+                        organizerId, partnerError,
+                    )
+                } else if (partner?.status !== 'approved') {
+                    console.warn(
+                        '🚫 MONEY GATE refused a paid order. organizer:',
+                        organizerId, 'status:', partner?.status ?? '(no row)',
+                    )
+                    return new Response(
+                        JSON.stringify({
+                            success: false,
+                            error: {
+                                code: 'ORGANIZER_NOT_APPROVED',
+                                message: 'This organizer is not yet approved to sell tickets. Please contact them, or try again later.',
+                            },
+                        }),
+                        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+                    )
+                }
+            }
+            // ── END MONEY GATE ──────────────────────────────────────────────
 
             useMainWallet = partner?.use_main_wallet === true
             // DELIBERATELY UNUSED since 2026-11-06. Kept only so the column
