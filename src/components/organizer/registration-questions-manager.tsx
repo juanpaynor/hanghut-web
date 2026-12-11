@@ -140,6 +140,18 @@ interface Props {
      */
     newQuestionDefaults?: Partial<RegistrationQuestion>
     /**
+     * The event's existing "Attendee name" / "Attendee email" questions, when
+     * this editor holds only ONE ticket's questions (the ticket dialog).
+     *
+     * The database allows one of each per EVENT (uniq_question_system_role_per_event),
+     * but the ticket dialog only sees questions scoped to its own ticket. So on
+     * the second ticket the button could not see the first ticket's pair and
+     * created another, which the database refused ("duplicate key value").
+     * Given these, the button reuses the existing pair and adds this ticket to
+     * them instead.
+     */
+    eventAttendeeFields?: RegistrationQuestion[]
+    /**
      * Event-wide form settings -- "how attendees see this form" and the
      * questions-vs-ticket ordering.
      *
@@ -154,7 +166,7 @@ export function RegistrationQuestionsManager({
     eventId, initialQuestions, tiers, initialFormLayout, initialFlowOrder, canOrderTicketFirst,
     orderValue, onOrderChange,
     saveFn, heading, subheading, onChange, hideSave, advanced = true,
-    newQuestionDefaults, showFormSettings = true,
+    newQuestionDefaults, showFormSettings = true, eventAttendeeFields = [],
 }: Props) {
     const { toast } = useToast()
     const [questions, setQuestions] = useState<RegistrationQuestion[]>(
@@ -216,6 +228,24 @@ export function RegistrationQuestionsManager({
      */
     const addAttendeeFields = () => {
         const tierIds = (newQuestionDefaults?.tier_ids as string[] | undefined) ?? []
+
+        // The event already has the pair (on another ticket): switch THIS ticket
+        // on for them rather than create a second pair the database will refuse.
+        // They keep their id, so saving updates them in place, and the ticket
+        // dialog's merge no longer counts them as another ticket's untouched rows.
+        if (eventAttendeeFields.length > 0) {
+            setQuestions(prev => [
+                ...prev,
+                ...eventAttendeeFields.map((q, i) => ({
+                    ...q,
+                    key: q.key || q.id || newKey(),
+                    display_order: prev.length + i,
+                    tier_ids: Array.from(new Set([...(q.tier_ids ?? []), ...tierIds])),
+                })),
+            ])
+            return
+        }
+
         const nameKey = newKey()
         setQuestions(prev => [
             ...prev,
@@ -892,7 +922,10 @@ export function RegistrationQuestionsManager({
 
                     {/* Only inside a ticket's dialog (newQuestionDefaults is what
                         marks that), and only until the fields exist. */}
-                    {newQuestionDefaults && !hasAttendeeFields && (
+                    {/* Hidden too when the event's pair already applies to every
+                        ticket (no tier scoping): this ticket asks them already. */}
+                    {newQuestionDefaults && !hasAttendeeFields
+                        && !eventAttendeeFields.some(q => q.system_role === 'attendee_name' && (q.tier_ids ?? []).length === 0) && (
                         <Button variant="outline" onClick={addAttendeeFields} className="w-full">
                             <Users className="h-4 w-4 mr-2" />
                             Collect every attendee&apos;s name

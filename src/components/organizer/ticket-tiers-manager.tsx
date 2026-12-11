@@ -1041,6 +1041,9 @@ export function TicketTiersManager({
                                     saveFn={saveMerged}
                                     showFormSettings={false}
                                     newQuestionDefaults={{ tier_ids: [tierId], per_attendee: true }}
+                                    // Only the pair NOT already on this ticket (those are in `mine`).
+                                    eventAttendeeFields={allQuestions.filter(q =>
+                                        !!q.system_role && !(q.tier_ids ?? []).includes(tierId))}
                                     heading="Questions for this ticket"
                                     subheading="Asked at checkout, once someone has picked this ticket. New questions start set to this ticket and asked once per ticket — both can be changed under the question."
                                 />
