@@ -210,7 +210,7 @@ export function TicketOrderView({
     const nightTint = accent || '#4E47DC'
     const nightTag = night ? (
         <div
-            className="flex w-fit items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-bold"
+            className="flex w-fit max-w-full items-center gap-2 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-bold"
             style={{ backgroundColor: `${nightTint}1F`, color: nightTint }}
         >
             <CalendarClock className="h-4 w-4 shrink-0" />
@@ -418,7 +418,12 @@ export function TicketOrderView({
     }
 
     return (
-        <div className={cn('relative min-h-screen py-8 px-4', isDark && 'dark', pageClass)} style={pageStyle}>
+        // text-foreground HERE, on the element that carries .dark: text colour is
+        // inherited as a COMPUTED value from <body>, which resolved it with the
+        // light palette. Without re-declaring it under .dark, every un-coloured
+        // line on a dark ticket (event title, seat) stayed light-mode dark grey
+        // on a dark card and read as faded.
+        <div className={cn('relative min-h-screen py-8 px-4 text-foreground', isDark && 'dark', pageClass)} style={pageStyle}>
             {/* Blurred event image background */}
             {isEventBg && (
                 <>
