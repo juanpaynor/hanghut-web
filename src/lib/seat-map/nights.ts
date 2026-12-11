@@ -14,6 +14,7 @@ import { formatEventDateTime } from '@/lib/datetime'
 export interface SeatNight {
     id: string
     startsAt: string
+    endsAt: string | null
     /** "Saturday, January 23 · 7:00 PM", Manila time. */
     label: string
 }
@@ -67,6 +68,6 @@ export async function loadEventNights(client: any, eventId: string): Promise<Eve
         hasNights: true,
         onSale: data
             .filter((r: any) => r.status === 'scheduled' && !nightIsOver(r, now))
-            .map((r: any) => ({ id: r.id, startsAt: r.starts_at, label: formatEventDateTime(r.starts_at) })),
+            .map((r: any) => ({ id: r.id, startsAt: r.starts_at, endsAt: r.ends_at ?? null, label: formatEventDateTime(r.starts_at) })),
     }
 }

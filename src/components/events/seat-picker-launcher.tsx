@@ -10,9 +10,10 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog'
-import { Armchair, CalendarDays, ChevronLeft, Loader2 } from 'lucide-react'
+import { Armchair, CalendarDays, ChevronLeft, ChevronRight, Info, Loader2 } from 'lucide-react'
 import { trackEventInteraction } from '@/lib/analytics/track-event'
-import type { EventNights } from '@/lib/seat-map/nights'
+import type { EventNights, SeatNight } from '@/lib/seat-map/nights'
+import { formatInManila, formatEventTime } from '@/lib/datetime'
 
 const SeatMapPicker = dynamic(
     () => import('@/components/events/seat-map-picker').then(m => m.SeatMapPicker),
@@ -40,6 +41,38 @@ interface SeatPickerLauncherProps {
      * the picker gets no night -- exactly today's behaviour.
      */
     nights?: EventNights
+}
+
+/**
+ * One night as a tear-off calendar leaf: month over a big day number, then the
+ * weekday and the hours. Dates are the decision here, so the date is the
+ * largest thing on the card -- the old one-line "Friday, December 11 at
+ * 10:00 PM" made two nights look like two sentences to read.
+ */
+function NightCard({ night, onPick }: { night: SeatNight; onPick: () => void }) {
+    const month = formatInManila(night.startsAt, { month: 'short' }).toUpperCase()
+    const day = formatInManila(night.startsAt, { day: 'numeric' })
+    const weekday = formatInManila(night.startsAt, { weekday: 'long' })
+    const hours = night.endsAt
+        ? `${formatEventTime(night.startsAt)} – ${formatEventTime(night.endsAt)}`
+        : `Starts ${formatEventTime(night.startsAt)}`
+    return (
+        <button
+            type="button"
+            onClick={onPick}
+            className="group flex w-full items-center gap-4 rounded-xl border bg-background p-3 pr-4 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-primary hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+        >
+            <span className="flex w-16 shrink-0 flex-col overflow-hidden rounded-lg border text-center">
+                <span className="bg-primary py-0.5 text-[11px] font-bold tracking-widest text-primary-foreground">{month}</span>
+                <span className="py-1.5 text-2xl font-bold leading-none tabular-nums">{day}</span>
+            </span>
+            <span className="min-w-0 flex-1">
+                <span className="block text-base font-semibold">{weekday}</span>
+                <span className="block text-sm text-muted-foreground tabular-nums">{hours}</span>
+            </span>
+            <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary motion-reduce:transition-none" />
+        </button>
+    )
 }
 
 export function SeatPickerLauncher({ eventId, fullWidth = false, maxPerOrder, legendTierIds, nights }: SeatPickerLauncherProps) {
@@ -128,7 +161,9 @@ export function SeatPickerLauncher({ eventId, fullWidth = false, maxPerOrder, le
                         {/* Kept for screen readers on phones, where the line is
                             not worth the vertical space the map needs. */}
                         <DialogDescription className="sr-only sm:not-sr-only">
-                            Tap a section and we&apos;ll find the best seats together — or pick your own.
+                            {multiNight && !night
+                                ? 'Each night has its own seats. Pick the night you are going to.'
+                                : 'Tap a section and we\'ll find the best seats together — or pick your own.'}
                         </DialogDescription>
                     </DialogHeader>
                     {open && multiNight && !night && (
@@ -141,18 +176,19 @@ export function SeatPickerLauncher({ eventId, fullWidth = false, maxPerOrder, le
                                     No nights are on sale right now.
                                 </p>
                             ) : (
-                                <div className="grid gap-3 sm:grid-cols-2 max-w-2xl">
-                                    {onSaleNights.map(n => (
-                                        <button
-                                            key={n.id}
-                                            type="button"
-                                            onClick={() => setNightId(n.id)}
-                                            className="flex items-center gap-3 rounded-lg border p-4 text-left hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                                        >
-                                            <CalendarDays className="h-5 w-5 shrink-0 text-primary" />
-                                            <span className="font-semibold">{n.label}</span>
-                                        </button>
-                                    ))}
+                                <div className="mx-auto w-full max-w-xl space-y-4 pt-2 sm:pt-6">
+                                    <div className="grid gap-3">
+                                        {onSaleNights.map(n => (
+                                            <NightCard key={n.id} night={n} onPick={() => setNightId(n.id)} />
+                                        ))}
+                                    </div>
+                                    {/* Said up front, because the door enforces it
+                                        (require_right_night_at_door). Better a
+                                        buyer reads it here than hears it there. */}
+                                    <p className="flex items-start gap-2 rounded-lg bg-muted/60 px-3 py-2.5 text-xs text-muted-foreground">
+                                        <Info className="mt-px h-3.5 w-3.5 shrink-0" />
+                                        Your seats and tickets are only valid on the night you choose.
+                                    </p>
                                 </div>
                             )}
                         </div>

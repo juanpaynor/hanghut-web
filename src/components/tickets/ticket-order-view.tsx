@@ -4,7 +4,7 @@ import { TicketBadges, type TicketBadge } from '@/components/tickets/ticket-badg
 import { TicketAppPromo } from '@/components/tickets/ticket-app-promo'
 import { CalendarClock, MapPin, Ticket as TicketIcon, Armchair, CheckCircle2, ExternalLink, Globe, Video } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { formatEventDateTimeWithEnd, formatEventDate, formatEventTime, isMultiDayEvent } from '@/lib/datetime'
+import { formatEventDateTimeWithEnd, formatEventDate, formatEventTime, formatInManila, isMultiDayEvent } from '@/lib/datetime'
 
 // The rendering half of the hosted ticket page, split out so /t/[token] (ISR,
 // the real buyer-facing page) and /t/[token]/preview (dynamic, organizer-only)
@@ -205,6 +205,22 @@ export function TicketOrderView({
             : `${night ? 'Your night starts' : 'Event starts'} ${formatEventTime(startIso)}`)
         : null
 
+    // On EVERY card, not only the page header: the card is what gets screenshotted
+    // and shown at the door, and the door refuses it on any other night.
+    const nightTint = accent || '#4E47DC'
+    const nightTag = night ? (
+        <div
+            className="flex w-fit items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-bold"
+            style={{ backgroundColor: `${nightTint}1F`, color: nightTint }}
+        >
+            <CalendarClock className="h-4 w-4 shrink-0" />
+            <span className="text-[10px] font-semibold uppercase tracking-wider opacity-80">Valid for</span>
+            <span className="tabular-nums">
+                {formatInManila(night.starts_at, { weekday: 'short', day: 'numeric', month: 'short' })} · {formatEventTime(night.starts_at)}
+            </span>
+        </div>
+    ) : null
+
     // ── Per-template ticket card ────────────────────────────
     function TicketCard({ t }: { t: OrderTicket }) {
         const badge = statusBadge(t.status)
@@ -223,6 +239,7 @@ export function TicketOrderView({
                         <div className={isUsed ? 'opacity-40 grayscale' : ''}>
                             <TicketQR value={t.qr_code || t.id} size={220} />
                         </div>
+                        {nightTag}
                         {seat && (
                             <p className="flex items-center gap-1.5 text-sm font-semibold">
                                 <Armchair className="h-4 w-4 text-muted-foreground" /> {seat}
@@ -251,6 +268,7 @@ export function TicketOrderView({
                             </span>
                             <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${badge.className}`}>{badge.label}</span>
                         </div>
+                        {nightTag}
                         {seat && (
                             <p className="flex items-center gap-1.5 text-sm font-semibold">
                                 <Armchair className="h-4 w-4 text-muted-foreground" /> {seat}
@@ -330,6 +348,7 @@ export function TicketOrderView({
                     </div>
 
                     {/* Seat gets its own row — it is the thing staff ask for */}
+                    {nightTag && <div className="mx-5 mt-4">{nightTag}</div>}
                     {seat && (
                         <div className="mx-5 mt-4 flex items-center gap-2 rounded-lg bg-muted/60 px-3 py-2">
                             <Armchair className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -381,7 +400,8 @@ export function TicketOrderView({
                     <div className={isUsed ? 'opacity-40 grayscale' : ''}>
                         <TicketQR value={t.qr_code || t.id} size={200} />
                     </div>
-                    {seat && (
+                    {nightTag}
+                        {seat && (
                         <p className="flex items-center gap-1.5 text-sm font-semibold">
                             <Armchair className="h-4 w-4 text-muted-foreground" /> {seat}
                         </p>
