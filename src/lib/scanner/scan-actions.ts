@@ -41,6 +41,19 @@ export async function processScan(code: string, eventId?: string): Promise<ScanR
             // but we might need to map it if exact types differ.
             // Our RPC returns jsonb which maps to any.
             return rpcResult as ScanResult
+        } else if (rpcError?.code === 'P0013') {
+            // WRONG NIGHT. A ticket for one night of a multi-night event, scanned
+            // on another. The refusal comes from the database (trigger
+            // require_right_night_at_door), so scan_ticket raises instead of
+            // returning a result. Answer it here: falling through to the legacy
+            // path would show door staff a vague failure on a ticket that is
+            // perfectly real -- just for a different night.
+            return {
+                success: false,
+                message: rpcError.hint === 'NIGHT_CANCELLED' ? 'Night Cancelled' : 'Wrong Night',
+                details: (rpcError.message || '').replace(/^WRONG_NIGHT:\s*/, '')
+                    .replace(/^this ticket/, 'This ticket'),
+            }
         } else {
             console.warn('[Scan] RPC Failed or Returned Null:', rpcError)
             // If RPC doesn't exist or fails unexpectedly, fall back to legacy

@@ -160,11 +160,17 @@ interface CheckoutClientProps {
     selectedSeats?: { id: string; label: string; row: string; seat: number; section: string }[]
     /** How the picker arranged them: 'row' = together, else the split shape. */
     seatArrangement?: { together: string; split: number[] } | null
+    /**
+     * Multi-night seated events: the night these seats are for, already checked
+     * by the checkout page. Null on every other order, which then sends no
+     * occurrence_id and takes exactly the path it always has.
+     */
+    night?: { id: string; label: string } | null
     /** Server-resolved approved registration for this buyer (returning approved users). */
     approvedRegistrationId?: string | null
 }
 
-export function CheckoutClient({ event, quantity, user, tier, customTos, termsDocuments = [], organizerName, registrationQuestions = [], subscriberDiscount = null, selectedSeatIds = [], selectedSeats = [], seatArrangement = null, approvedRegistrationId: serverApprovedRegistrationId = null }: CheckoutClientProps) {
+export function CheckoutClient({ event, quantity, user, tier, customTos, termsDocuments = [], organizerName, registrationQuestions = [], subscriberDiscount = null, selectedSeatIds = [], selectedSeats = [], seatArrangement = null, night = null, approvedRegistrationId: serverApprovedRegistrationId = null }: CheckoutClientProps) {
     const router = useRouter()
     const searchParams = useSearchParams()
     const { toast } = useToast()
@@ -887,6 +893,10 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
                 // otherwise only see whether someone ELSE does, which lets a buyer
                 // on a lapsed hold take seats already released back to the pool.
                 seat_session_id: seatSessionForIntent || undefined,
+                // Multi-night: the night the seats were held for. Only with
+                // seats -- a GA ticket is not tied to a night. Undefined on every
+                // single-night order, so the payload is unchanged for them.
+                occurrence_id: night && selectedSeatIds.length > 0 ? night.id : undefined,
                 guest_details: guestPayload,
                 promo_code: appliedPromo ? appliedPromo.code : undefined,
                 subscribed_to_newsletter: newsletterSubscribed,
@@ -955,16 +965,34 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
 
             trackEventInteraction(event.id, 'checkout_started')
 
-            const { data, error } = await supabase.functions.invoke('create-purchase-intent', {
+            const { data: okData, error } = await supabase.functions.invoke('create-purchase-intent', {
                 body: requestPayload,
                 headers: headers
             })
+            let data = okData
 
             console.log('🔵 [CHECKOUT] Edge Function Response:', { data, error })
 
             if (error) {
-                console.error('🔴 [CHECKOUT] Edge Function Error:', error)
-                throw new Error(error.message || 'Payment initiation failed')
+                // supabase-js treats EVERY non-2xx as an error and leaves `data`
+                // null, while the function answers its refusals (SEATS_EXPIRED,
+                // SEATS_UNAVAILABLE, REGISTRATION_PENDING ... all 4xx) with a
+                // JSON body naming the code. Without reading that body here, the
+                // per-code handling below never ran and buyers got a generic
+                // "Edge Function returned a non-2xx status code" instead of
+                // "your seat hold expired". The body is on error.context (the
+                // raw Response).
+                let refusal: any = null
+                try {
+                    const ctx = (error as any)?.context
+                    if (ctx && typeof ctx.json === 'function') refusal = await ctx.json()
+                } catch { /* not JSON: fall through to the generic error */ }
+                if (refusal && refusal.success === false && refusal.error) {
+                    data = refusal
+                } else {
+                    console.error('🔴 [CHECKOUT] Edge Function Error:', error)
+                    throw new Error(error.message || 'Payment initiation failed')
+                }
             }
 
             if (!data) {
@@ -1135,6 +1163,12 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
                                         <Armchair className="h-4 w-4 text-primary" />
                                         Your seats — {selectedSeats[0].section}
                                     </p>
+                                    {night && (
+                                        <p className="text-sm font-semibold flex items-center gap-2 mb-2">
+                                            <Calendar className="h-4 w-4 text-primary" />
+                                            {night.label}
+                                        </p>
+                                    )}
                                     <div className="space-y-0.5">
                                         {[...byRow.entries()].map(([row, nums]) => (
                                             <p key={row} className="text-sm">
@@ -1578,6 +1612,8 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
                                         <span className="line-clamp-1">
                                             {(() => {
                                                 try {
+                                                    // A night order is for ONE night, not the whole run.
+                                                    if (night) return night.label
                                                     return event.start_datetime
                                                         ? formatEventShortWithEnd(event.start_datetime, event.end_datetime)
                                                         : 'Date TBA'

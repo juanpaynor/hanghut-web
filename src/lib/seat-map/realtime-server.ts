@@ -38,6 +38,8 @@ export function publishSeatEvent(
     name: SeatEventName,
     seatId: string,
     origin?: string,
+    /** Multi-night events: which night the change is on. Omitted otherwise. */
+    night?: string,
 ): void {
     if (!sectionId) return
     const c = client()
@@ -45,7 +47,7 @@ export function publishSeatEvent(
     try {
         void c.channels
             .get(sectionChannel(eventId, sectionId))
-            .publish(name, origin ? { seatId, origin } : { seatId })
+            .publish(name, { seatId, ...(origin ? { origin } : {}), ...(night ? { night } : {}) })
             .catch(() => { /* advisory: a dropped message costs one stale tap */ })
     } catch {
         /* never surfaces to the caller */

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { publishSeatEvent } from '@/lib/seat-map/realtime-server'
+import { isNightId } from '@/lib/seat-map/nights'
 
 /**
  * POST /api/seat-map/hold   body: { seatId: string, sessionId: string }
@@ -34,16 +35,21 @@ import { publishSeatEvent } from '@/lib/seat-map/realtime-server'
  * route only reports which of them won. Broadcast is not locking.
  */
 export async function POST(req: Request) {
-    let body: { seatId?: string; sessionId?: string; origin?: string }
+    let body: { seatId?: string; sessionId?: string; origin?: string; occurrenceId?: string }
     try {
         body = await req.json()
     } catch {
         return NextResponse.json({ error: 'bad body' }, { status: 400 })
     }
 
-    const { seatId, sessionId, origin } = body
+    const { seatId, sessionId, origin, occurrenceId } = body
     if (!seatId || !sessionId) {
         return NextResponse.json({ error: 'seatId and sessionId are required' }, { status: 400 })
+    }
+    // Multi-night events: the night this hold is for. Absent on every
+    // single-night event, which then takes exactly the path it always has.
+    if (occurrenceId !== undefined && !isNightId(occurrenceId)) {
+        return NextResponse.json({ error: 'bad occurrenceId' }, { status: 400 })
     }
 
     const supabase = createClient(
@@ -61,7 +67,9 @@ export async function POST(req: Request) {
     // a caller aim a "held" announcement at any section of any event; the seat id
     // in it is still real, but a listener should not have to reason about that.
     const [holdRes, seatRes] = await Promise.all([
-        supabase.rpc('hold_seat', { p_seat_id: seatId, p_session_id: sessionId }),
+        occurrenceId
+            ? supabase.rpc('hold_seat_night', { p_seat_id: seatId, p_occurrence_id: occurrenceId, p_session_id: sessionId })
+            : supabase.rpc('hold_seat', { p_seat_id: seatId, p_session_id: sessionId }),
         supabase.from('seats').select('section_id, event_id').eq('id', seatId).maybeSingle(),
     ])
 
@@ -73,7 +81,7 @@ export async function POST(req: Request) {
     // Only ever announced when the hold actually succeeded, so the message
     // reports a fact Postgres has already committed, never an intention.
     if (held === true && seatRes.data?.event_id && seatRes.data?.section_id) {
-        publishSeatEvent(seatRes.data.event_id, seatRes.data.section_id, 'held', seatId, origin)
+        publishSeatEvent(seatRes.data.event_id, seatRes.data.section_id, 'held', seatId, origin, occurrenceId)
     }
 
     // The caller's session state AFTER the write, read in the same request so the

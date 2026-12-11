@@ -60,6 +60,12 @@ export interface TicketOrder {
         /** Released by get_ticket_order only to a COMPLETED order — never public. */
         online_url?: string | null
     }
+    /**
+     * Multi-night seated events: the ONE night this order is for. get_ticket_order
+     * returns null for every other order (and older cached responses may omit
+     * the key entirely), so both mean "use the event's own dates".
+     */
+    night?: { id: string; starts_at: string; ends_at: string | null; status: string } | null
     organizer: { name: string | null; logo_url: string | null; branding: TicketBranding | null }
     tickets: OrderTicket[]
     /**
@@ -179,16 +185,24 @@ export function TicketOrderView({
     //
     // Multi-day events keep the old formatter: it already renders a day range, so
     // there is no single time to be mistaken for a session.
-    const multiDay = isMultiDayEvent(event.start_datetime, event.end_datetime)
-    const eventDate = event.start_datetime
+    //
+    // A multi-night order is for ONE night, and the door refuses it on any other
+    // (require_right_night_at_door). So it shows that night's date and times,
+    // never the whole run: "Jan 23 – 24" on a Saturday ticket invites a Sunday
+    // arrival that will be turned away.
+    const night = order.night ?? null
+    const startIso = night ? night.starts_at : event.start_datetime
+    const endIso = night ? night.ends_at : event.end_datetime
+    const multiDay = isMultiDayEvent(startIso, endIso)
+    const eventDate = startIso
         ? (multiDay
-            ? formatEventDateTimeWithEnd(event.start_datetime, event.end_datetime)
-            : formatEventDate(event.start_datetime))
+            ? formatEventDateTimeWithEnd(startIso, endIso)
+            : formatEventDate(startIso))
         : null
-    const eventWindow = !multiDay && event.start_datetime
-        ? (event.end_datetime
-            ? `Event runs ${formatEventTime(event.start_datetime)} – ${formatEventTime(event.end_datetime)}`
-            : `Event starts ${formatEventTime(event.start_datetime)}`)
+    const eventWindow = !multiDay && startIso
+        ? (endIso
+            ? `${night ? 'Your night runs' : 'Event runs'} ${formatEventTime(startIso)} – ${formatEventTime(endIso)}`
+            : `${night ? 'Your night starts' : 'Event starts'} ${formatEventTime(startIso)}`)
         : null
 
     // ── Per-template ticket card ────────────────────────────

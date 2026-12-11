@@ -205,6 +205,20 @@ interface SeatMapPickerProps {
      * else is the real picker, so what they see is what buyers get.
      */
     preview?: PreviewBundle | null
+    /**
+     * Multi-night events: the night being booked. The map shows which seats are
+     * taken on THAT night, holds are taken for that night, and checkout is told
+     * which night it is selling.
+     *
+     * Undefined on every single-night event, which then behaves exactly as it
+     * always has: no request below carries the field at all (JSON.stringify
+     * drops undefined), and the status URL is unchanged.
+     *
+     * Constant for the life of the picker. Changing night REMOUNTS it (the
+     * launcher keys it by night), so no hold, selection or cached status from
+     * one night can leak into another.
+     */
+    occurrenceId?: string
 }
 
 /** GA = buy by quantity, no seat dots. Uses `sales_mode` (authoritative from the
@@ -259,7 +273,7 @@ const SELECTED_COLOR = '#0f172a'
 // initial payload stays tiny.
 const PREFETCH_SEAT_LIMIT = 6000
 
-export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, preview = null }: SeatMapPickerProps) {
+export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, preview = null, occurrenceId }: SeatMapPickerProps) {
     const isPreview = !!preview
     const router = useRouter()
     const { toast } = useToast()
@@ -435,7 +449,7 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
         // close) — a supabase-js rpc here is lazy AND can be cancelled mid-flight,
         // which is why abandoned holds were sticking until the 12-min TTL.
         try {
-            const payload = JSON.stringify({ sessionId: sessionIdRef.current, seatIds: selectedIdsRef.current })
+            const payload = JSON.stringify({ sessionId: sessionIdRef.current, seatIds: selectedIdsRef.current, occurrenceId })
             navigator.sendBeacon('/api/seat-map/release', new Blob([payload], { type: 'application/json' }))
         } catch { /* best-effort */ }
     }, [])
@@ -492,11 +506,12 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
     const fetchStatus = useCallback(async (): Promise<any | null> => {
         if (preview) return preview.status
         try {
-            const res = await fetch(`/api/seat-map/status?eventId=${eventId}`, { cache: 'no-store' })
+            const night = occurrenceId ? `&occurrenceId=${occurrenceId}` : ''
+            const res = await fetch(`/api/seat-map/status?eventId=${eventId}${night}`, { cache: 'no-store' })
             if (!res.ok) return null
             return await res.json()
         } catch { return null }
-    }, [eventId, preview])
+    }, [eventId, preview, occurrenceId])
 
     const fetchGeometry = useCallback(async (version: number): Promise<any | null> => {
         if (preview) return preview.geometry
@@ -662,6 +677,11 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
                         // had just freed and could not pick it again.
                         if (payload.origin && payload.origin === originRef.current) return
 
+                        // Multi-night: a change on another night is not a change
+                        // here. Single-night events have no night on either side,
+                        // so undefined === undefined and nothing is dropped.
+                        if ((payload.night ?? undefined) !== occurrenceId) return
+
                         if (envelope.name === 'held') {
                             applySeat(id, 'held')
                         } else if (envelope.name === 'released') {
@@ -680,7 +700,7 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
             cancelled = true
             try { realtime?.close() } catch { /* noop */ }
         }
-    }, [eventId, activeSection, remerge])
+    }, [eventId, activeSection, remerge, occurrenceId])
 
     useEffect(() => {
         if (isPreview) return
@@ -694,6 +714,12 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
                 filter: `event_id=eq.${eventId}`,
             }, (payload) => {
                 const updated = payload.new as { id: string; status: string }
+                // Multi-night: seats.status is the map-wide state (disabled), not
+                // any one night's. "available" there says nothing about whether
+                // the seat is free on THIS night, so it must not light a seat up;
+                // the night's own status poll is the authority. Greying out is
+                // still honoured -- a disabled seat is disabled every night.
+                if (occurrenceId && updated.status === 'available') return
                 setMapData(prev => prev ? {
                     ...prev,
                     sections: prev.sections.map(sec => ({
@@ -709,7 +735,7 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
             })
             .subscribe()
         return () => { supabase.removeChannel(channel) }
-    }, [eventId, isPreview])
+    }, [eventId, isPreview, occurrenceId])
 
     // ─── Responsive stage ────────────────────────────────────────────────
     // Depends on mapData: while loading, the component early-returns a spinner
@@ -1291,7 +1317,7 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
                 void fetch('/api/seat-map/release', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ sessionId: sid, seatIds: [seat.id], origin: originRef.current }),
+                    body: JSON.stringify({ sessionId: sid, seatIds: [seat.id], origin: originRef.current, occurrenceId }),
                 }).catch(() => { /* advisory; the TTL and the poll both still cover us */ })
             }
             return
@@ -1342,7 +1368,7 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
                 const res = await fetch('/api/seat-map/hold', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ seatId: seat.id, sessionId: sid, origin: originRef.current }),
+                    body: JSON.stringify({ seatId: seat.id, sessionId: sid, origin: originRef.current, occurrenceId }),
                 })
                 const data = await res.json().catch(() => null)
 
@@ -1360,7 +1386,7 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
                 setPendingSeatIds(prev => prev.filter(id => id !== seat.id))
             }
         })()
-    }, [selectedSeatIds, pendingSeatIds, allSeats, toast, maxPerOrder, refreshStatus, remerge, isPreview])
+    }, [selectedSeatIds, pendingSeatIds, allSeats, toast, maxPerOrder, refreshStatus, remerge, isPreview, occurrenceId])
 
     /**
      * Completes a unit tap (club table / booth / box) once its seat has loaded.
@@ -1484,7 +1510,7 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
                 await fetch('/api/seat-map/release', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ sessionId: sid, seatIds: previous, origin: originRef.current }),
+                    body: JSON.stringify({ sessionId: sid, seatIds: previous, origin: originRef.current, occurrenceId }),
                 })
             } catch { /* TTL backstops it */ }
         }
@@ -1497,6 +1523,7 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
                     eventId, sectionId: sheet.section.id, tierId: sheet.tierId, quantity: sheet.qty,
                     sessionId: sid, allowSplit, exclude: exclude && exclude.length > 0 ? exclude : undefined,
                     origin: originRef.current,
+                    occurrenceId,
                 }),
             })
             const data = await res.json().catch(() => null)
@@ -1547,7 +1574,7 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
             setAutoSheet(prev => prev ? { ...prev, phase: 'choose' } : prev)
             toast({ title: "Couldn't get seats", description: 'Check your connection and try again.' })
         }
-    }, [eventId, loadSection, refreshStatus, toast, effectiveMaxPerOrder, pickManually])
+    }, [eventId, loadSection, refreshStatus, toast, effectiveMaxPerOrder, pickManually, occurrenceId])
 
     const handleContinue = () => {
         if (!selectedTierId || selectedSeats.length === 0) return
@@ -1562,6 +1589,7 @@ export function SeatMapPicker({ eventId, maxPerOrder = 10, legendTierIds, previe
         params.set('quantity', String(selectedSeats.length))
         params.set('tierId', selectedTierId)
         params.set('seatIds', selectedSeatIds.join(','))
+        if (occurrenceId) params.set('occurrenceId', occurrenceId)
         // Tell checkout how the seats sit so its summary can say "together" /
         // "2 + 2" without re-deriving it.
         const r = autoSheetRef.current?.result

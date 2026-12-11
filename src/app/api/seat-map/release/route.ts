@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { publishSeatEvent } from '@/lib/seat-map/realtime-server'
+import { isNightId } from '@/lib/seat-map/nights'
 
 /**
  * POST /api/seat-map/release   body: { sessionId: string, seatIds: string[] }
@@ -12,13 +13,17 @@ import { publishSeatEvent } from '@/lib/seat-map/realtime-server'
  * a normal fetch/rpc can be cancelled.
  */
 export async function POST(req: Request) {
-    let body: { sessionId?: string; seatIds?: string[]; origin?: string }
+    let body: { sessionId?: string; seatIds?: string[]; origin?: string; occurrenceId?: string }
     try {
         body = await req.json()
     } catch {
         return NextResponse.json({ error: 'bad body' }, { status: 400 })
     }
     const { sessionId, seatIds, origin } = body
+    // Only labels the "released" announcement so buyers looking at OTHER nights
+    // ignore it. The release itself does not need it: release_seat_hold drops
+    // this session's hold on the seat, whichever night it was for.
+    const occurrenceId = isNightId(body.occurrenceId) ? body.occurrenceId : undefined
     if (!sessionId || !Array.isArray(seatIds) || seatIds.length === 0) {
         return NextResponse.json({ ok: true, released: 0 })
     }
@@ -57,7 +62,7 @@ export async function POST(req: Request) {
     // DELETE matches on session_id) -- but the map lied until the next poll.
     for (const row of routing.data ?? []) {
         if (!freed.has(row.id)) continue
-        publishSeatEvent(row.event_id, row.section_id, 'released', row.id, origin)
+        publishSeatEvent(row.event_id, row.section_id, 'released', row.id, origin, occurrenceId)
     }
 
     // Holds actually dropped. This used to return seatIds.length -- the number

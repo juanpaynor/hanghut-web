@@ -138,7 +138,7 @@ serve(async (req) => {
         )
 
         // Parse request body
-        const { event_id, quantity, tier_id, seat_ids, seat_session_id, section_id, promo_code, channel_code, guest_details, success_url, failure_url, subscribed_to_newsletter, registration_id, metadata: clientMetadata, attribution, source, terms, email_confirmed, presale_token } = await req.json()
+        const { event_id, quantity, tier_id, seat_ids, seat_session_id, section_id, occurrence_id, promo_code, channel_code, guest_details, success_url, failure_url, subscribed_to_newsletter, registration_id, metadata: clientMetadata, attribution, source, terms, email_confirmed, presale_token } = await req.json()
 
         // Which client created this order. Whitelisted rather than stored raw so the column
         // can't drift into 'App'/'ios'/'mobile-web' variants; anything unrecognised is stored
@@ -310,6 +310,64 @@ serve(async (req) => {
                     { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
                 )
             }
+        }
+
+        // --- NIGHT (multi-night seat maps) ---
+        //
+        // Added 2026-12-11 for events that sell the same seat once PER NIGHT
+        // (first user: Chrome Dinagyang, 23-24 Jan 2027).
+        //
+        // A night is OPTIONAL in the request. When it is absent NOTHING below
+        // runs -- no query, no branch -- and the order takes exactly the path it
+        // took before this existed. That is every order on the platform today,
+        // TRESPASSING's included.
+        //
+        // When present it must be one of THIS event's nights, still scheduled,
+        // and not over. Checked here, before reserve_tickets, so a bad night
+        // never creates an order.
+        //
+        // A seat bought on a multi-night event WITHOUT a night is refused further
+        // down by the database itself (trigger require_night_for_seat, P0010),
+        // whichever client sent it. That is what stops the app -- which does not
+        // know about nights yet -- from selling a seat that belongs to no night.
+        let nightId: string | null = null
+        if (occurrence_id !== undefined && occurrence_id !== null && occurrence_id !== '') {
+            const looksLikeUuid = typeof occurrence_id === 'string'
+                && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(occurrence_id)
+            const { data: night, error: nightError } = looksLikeUuid
+                ? await supabaseAdmin
+                    .from('event_occurrences')
+                    .select('id, event_id, status, starts_at, ends_at')
+                    .eq('id', occurrence_id)
+                    .maybeSingle()
+                : { data: null, error: null }
+
+            // Fails CLOSED, but only for an order that named a night -- a lookup
+            // error here cannot affect any order that did not.
+            if (nightError) {
+                console.error('Night lookup failed:', nightError)
+                return new Response(
+                    JSON.stringify({ success: false, error: { code: 'NIGHT_CHECK_UNAVAILABLE', message: 'We could not confirm that night. Please try again.' } }),
+                    { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+                )
+            }
+
+            // "Over" = past ends_at, or 6 hours after it starts when no end is set.
+            const nightOverMs = night
+                ? (night.ends_at
+                    ? new Date(night.ends_at).getTime()
+                    : new Date(night.starts_at).getTime() + 6 * 60 * 60 * 1000)
+                : NaN
+            if (!night
+                || night.event_id !== event_id
+                || night.status !== 'scheduled'
+                || (!Number.isNaN(nightOverMs) && nightOverMs < Date.now())) {
+                return new Response(
+                    JSON.stringify({ success: false, error: { code: 'NIGHT_NOT_ON_SALE', message: 'That night is not on sale. Please choose another night.' } }),
+                    { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+                )
+            }
+            nightId = night.id
         }
 
         // --- PRESALE: NOT OPEN YET (opt-in, per event) ---
@@ -1084,6 +1142,30 @@ serve(async (req) => {
 
         const intentId = intentData
 
+        // NIGHT: record it on the order. assign_seats_to_intent_night reads the
+        // night from HERE -- never from the request -- and stamps it on every
+        // ticket; book_seats_for_intent uses it to skip the all-nights seat flag.
+        // Both triggers on purchase_intents that react to an UPDATE
+        // (on_ticket_confirmed, on_purchase_subscribe) act only on a status change
+        // to 'completed', so this write fires nothing.
+        // `.select('id')` because an update that matches nothing reports success.
+        if (nightId) {
+            const { data: stamped, error: nightStampError } = await supabaseAdmin
+                .from('purchase_intents')
+                .update({ occurrence_id: nightId })
+                .eq('id', intentId)
+                .select('id')
+            if (nightStampError || !stamped || stamped.length !== 1) {
+                await supabaseAdmin.from('purchase_intents').update({ status: 'failed' }).eq('id', intentId)
+                await releaseReservedTickets(supabaseAdmin, intentId)
+                console.error('Could not record the night on the order:', nightStampError)
+                return new Response(
+                    JSON.stringify({ success: false, error: { code: 'SERVER_ERROR', message: 'Could not reserve that night. Please try again.' } }),
+                    { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+                )
+            }
+        }
+
         // --- ATOMIC TIER CAPACITY CLAIM (GA only) ---
         //
         // The check at the top of this function is a read-then-compare with no
@@ -1149,7 +1231,9 @@ serve(async (req) => {
         let assignedSeats = null
         if (effectiveTierId) {
             const { data: seatAssignment, error: seatError } = await supabaseAdmin.rpc(
-                'assign_seats_to_intent',
+                // NIGHT: a night order takes the night-aware twin, which reads the
+                // night off the order. Without a night: the function it always used.
+                nightId ? 'assign_seats_to_intent_night' : 'assign_seats_to_intent',
                 {
                     p_intent_id: intentId,
                     p_tier_id: effectiveTierId,
@@ -1172,6 +1256,9 @@ serve(async (req) => {
                 await releaseReservedTickets(supabaseAdmin, intentId)
                 console.error('Seat assignment error:', seatError)
                 const code = seatError.message?.includes('SEATS_EXPIRED') ? 'SEATS_EXPIRED'
+                    // NIGHT: P0010 = a seat with no night on a multi-night event
+                    : (seatError.code === 'P0010' || seatError.message?.includes('NIGHT_REQUIRED')) ? 'NIGHT_REQUIRED'
+                    : seatError.message?.includes('NIGHT_NOT_ON_SALE') ? 'NIGHT_NOT_ON_SALE'
                     : seatError.message?.includes('SEATS_UNAVAILABLE') ? 'SEATS_UNAVAILABLE'
                     : seatError.message?.includes('SEAT_COUNT_MISMATCH') ? 'SEAT_COUNT_MISMATCH'
                     : 'SERVER_ERROR'

@@ -4,16 +4,17 @@ import { getEventTierModes } from '@/lib/tickets/tier-modes'
 import { redirect } from 'next/navigation'
 import { CheckoutClient } from '@/components/checkout/checkout-client'
 import { isTierOnSale, tierSaleState } from '@/lib/tickets/tier-availability'
+import { loadEventNights, type SeatNight } from '@/lib/seat-map/nights'
 
 export const dynamic = 'force-dynamic'
 
 export default async function CheckoutPage({
     searchParams,
 }: {
-    searchParams: Promise<{ eventId: string; quantity: string; tierId?: string; seatIds?: string; together?: string; split?: string }>
+    searchParams: Promise<{ eventId: string; quantity: string; tierId?: string; seatIds?: string; together?: string; split?: string; occurrenceId?: string }>
 }) {
     // 1. Validate params
-    const { eventId, quantity, tierId, seatIds, together, split } = await searchParams
+    const { eventId, quantity, tierId, seatIds, together, split, occurrenceId } = await searchParams
     const qty = parseInt(quantity || '0')
 
     // Seat picker handoff: comma-separated seat UUIDs; count must match quantity
@@ -119,6 +120,26 @@ export default async function CheckoutPage({
 
         if (needsSeats && selectedSeatIds.length !== qty) {
             redirect(`/events/${eventId}?error=select_seats`)
+        }
+    }
+
+    // Multi-night seated events: which night these seats are for.
+    //
+    // Only seats carry a night. A GA ticket on a night event stays a plain
+    // ticket (GA is not split per night), so the night is ignored without seats.
+    //
+    // Display only -- create-purchase-intent re-checks the night belongs to the
+    // event and is still on sale (NIGHT_NOT_ON_SALE), and assign_seats_to_intent
+    // re-checks every seat against that night. But a seated order on a night
+    // event with NO valid night is sent back to choose one here, because the
+    // database would refuse it at the very end (NIGHT_REQUIRED) after the buyer
+    // had typed everything in.
+    let night: SeatNight | null = null
+    if (seatMapRow && selectedSeatIds.length > 0) {
+        const nights = await loadEventNights(supabase, eventId)
+        if (nights.hasNights) {
+            night = nights.onSale.find(n => n.id === occurrenceId) ?? null
+            if (!night) redirect(`/events/${eventId}?error=select_seats`)
         }
     }
 
@@ -259,6 +280,7 @@ export default async function CheckoutPage({
                     selectedSeatIds={selectedSeatIds}
                     selectedSeats={selectedSeats}
                     seatArrangement={seatArrangement}
+                    night={night}
                     approvedRegistrationId={approvedRegistrationId}
                 />
             </main>

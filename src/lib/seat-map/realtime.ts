@@ -62,6 +62,13 @@ export interface SeatEvent {
      * broadcast; this tag confers nothing.
      */
     origin?: string
+    /**
+     * Multi-night events: the night this change is on. One map, one channel,
+     * several nights -- a Saturday hold says nothing about Sunday, so a
+     * listener drops any message whose night is not the one it is showing.
+     * Absent on single-night events (and absent === absent, so they match).
+     */
+    night?: string
 }
 
 /**

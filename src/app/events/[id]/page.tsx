@@ -11,6 +11,7 @@ import { format } from 'date-fns'
 import { Calendar, MapPin, Share2, ShieldCheck, Ticket, Phone, ExternalLink, AlertCircle, Globe, Armchair } from 'lucide-react'
 import type { Metadata } from 'next'
 import { SeatPickerLauncher } from '@/components/events/seat-picker-launcher'
+import { loadEventNights } from '@/lib/seat-map/nights'
 import { MixedTicketPanel } from '@/components/events/mixed-ticket-panel'
 import { getEventTierModes, isMapOwned, isMixedSeating } from '@/lib/tickets/tier-modes'
 import { EventGallery } from '@/components/events/event-gallery'
@@ -323,6 +324,10 @@ export default async function PublicEventPage({
         .eq('event_id', event.id)
         .maybeSingle()
         .then(r => !!r.data, () => false)
+    // Multi-night seated events (event_occurrences). Started alongside the seat
+    // map lookup; for every other event it is one empty indexed read and the
+    // seat button gets no night step.
+    const nightsPromise = loadEventNights(createPublicClient(), event.id)
 
     try {
         const authClient = await createClient()
@@ -513,6 +518,7 @@ export default async function PublicEventPage({
     // Seated event check — resolved from the promise kicked off above so it
     // overlaps the auth work instead of running after it.
     const hasSeatMap = await seatMapPromise
+    const seatNights = await nightsPromise
 
     // ── What "sold out" means ────────────────────────────────────────────
     //
@@ -1383,6 +1389,7 @@ export default async function PublicEventPage({
                                     fullWidth
                                     maxPerOrder={event.max_seats_per_order ?? undefined}
                                     legendTierIds={seatedTiersOnSale.map((t: any) => t.id)}
+                                    nights={seatNights}
                                 />
                             ) : undefined}
                         />
@@ -1443,7 +1450,7 @@ export default async function PublicEventPage({
                                 presaleToken={sp.pt ?? null}
                             />
                         ) : (
-                            <SeatPickerLauncher eventId={event.id} fullWidth maxPerOrder={event.max_seats_per_order ?? undefined} />
+                            <SeatPickerLauncher eventId={event.id} fullWidth maxPerOrder={event.max_seats_per_order ?? undefined} nights={seatNights} />
                         )}
                         {!isLoggedIn && (
                             <LoginNudge

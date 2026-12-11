@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { publishSeatEvent } from '@/lib/seat-map/realtime-server'
+import { isNightId } from '@/lib/seat-map/nights'
 
 /**
  * POST /api/seat-map/best-available
@@ -21,6 +22,7 @@ export async function POST(req: Request) {
     let body: {
         eventId?: string; sectionId?: string; tierId?: string; quantity?: number
         sessionId?: string; allowSplit?: boolean; exclude?: string[]; origin?: string
+        occurrenceId?: string
     }
     try {
         body = await req.json()
@@ -28,9 +30,13 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: 'bad body' }, { status: 400 })
     }
 
-    const { eventId, sectionId, tierId, quantity, sessionId, allowSplit, exclude, origin } = body
+    const { eventId, sectionId, tierId, quantity, sessionId, allowSplit, exclude, origin, occurrenceId } = body
     if (!eventId || !sectionId || !tierId || !sessionId || !Number.isInteger(quantity) || (quantity as number) < 1) {
         return NextResponse.json({ error: 'eventId, sectionId, tierId, quantity and sessionId are required' }, { status: 400 })
+    }
+    // Multi-night events only; absent everywhere else (see /api/seat-map/hold).
+    if (occurrenceId !== undefined && !isNightId(occurrenceId)) {
+        return NextResponse.json({ error: 'bad occurrenceId' }, { status: 400 })
     }
 
     const supabase = createClient(
@@ -39,7 +45,8 @@ export async function POST(req: Request) {
         { auth: { persistSession: false } }
     )
 
-    const { data, error } = await supabase.rpc('hold_best_available', {
+    const { data, error } = await supabase.rpc(occurrenceId ? 'hold_best_available_night' : 'hold_best_available', {
+        ...(occurrenceId ? { p_occurrence_id: occurrenceId } : {}),
         p_event_id: eventId,
         p_section_id: sectionId,
         p_tier_id: tierId,
@@ -62,7 +69,7 @@ export async function POST(req: Request) {
     // the status poll (≤12s) — a release announcement would need the old ids,
     // which the RPC does not return, and a stale "held" is the safe direction.
     if (result.ok && Array.isArray(result.seats)) {
-        for (const s of result.seats) publishSeatEvent(eventId, sectionId, 'held', s.seat_id, origin)
+        for (const s of result.seats) publishSeatEvent(eventId, sectionId, 'held', s.seat_id, origin, occurrenceId)
     }
 
     // Session state after the write, so the countdown starts from one causal read.

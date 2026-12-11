@@ -10,8 +10,9 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog'
-import { Armchair, Loader2 } from 'lucide-react'
+import { Armchair, CalendarDays, ChevronLeft, Loader2 } from 'lucide-react'
 import { trackEventInteraction } from '@/lib/analytics/track-event'
+import type { EventNights } from '@/lib/seat-map/nights'
 
 const SeatMapPicker = dynamic(
     () => import('@/components/events/seat-map-picker').then(m => m.SeatMapPicker),
@@ -32,10 +33,25 @@ interface SeatPickerLauncherProps {
     maxPerOrder?: number
     /** Mixed events: restrict the map's price legend to the tiers it sells. */
     legendTierIds?: string[]
+    /**
+     * Multi-night events: the nights the map is sold for. The buyer picks one
+     * BEFORE the map opens, because the same seat can be free on Saturday and
+     * sold on Sunday. Omitted (every single-night event) = no night step, and
+     * the picker gets no night -- exactly today's behaviour.
+     */
+    nights?: EventNights
 }
 
-export function SeatPickerLauncher({ eventId, fullWidth = false, maxPerOrder, legendTierIds }: SeatPickerLauncherProps) {
+export function SeatPickerLauncher({ eventId, fullWidth = false, maxPerOrder, legendTierIds, nights }: SeatPickerLauncherProps) {
     const [open, setOpen] = useState(false)
+    const multiNight = !!nights?.hasNights
+    const onSaleNights = nights?.onSale ?? []
+    // Only ever a night from onSaleNights. With exactly one left there is
+    // nothing to choose, so it is picked for the buyer.
+    const [nightId, setNightId] = useState<string | null>(
+        onSaleNights.length === 1 ? onSaleNights[0].id : null
+    )
+    const night = onSaleNights.find(n => n.id === nightId) ?? null
 
     // Open straight away when the URL asks for it: checkout bounces back here
     // with ?error=select_seats when the seats are missing/expired, and the
@@ -92,16 +108,69 @@ export function SeatPickerLauncher({ eventId, fullWidth = false, maxPerOrder, le
                     to cap it at 896px no matter how big the screen was. */}
                 <DialogContent className="w-screen h-[100dvh] max-w-none rounded-none border-0 p-4 gap-3 flex flex-col overflow-hidden sm:w-[96vw] sm:h-[94vh] sm:max-w-[1400px] sm:rounded-lg sm:border sm:p-6">
                     <DialogHeader className="shrink-0 pr-10 text-left">
-                        <DialogTitle>Choose Your Seats</DialogTitle>
+                        <DialogTitle>{multiNight && !night ? 'Choose Your Night' : 'Choose Your Seats'}</DialogTitle>
+                        {multiNight && night && (
+                            <div className="flex items-center gap-2 text-sm">
+                                <CalendarDays className="h-4 w-4 text-muted-foreground" />
+                                <span className="font-medium">{night.label}</span>
+                                {onSaleNights.length > 1 && (
+                                    <button
+                                        type="button"
+                                        className="ml-1 inline-flex items-center text-primary hover:underline"
+                                        onClick={() => setNightId(null)}
+                                    >
+                                        <ChevronLeft className="h-3.5 w-3.5" />
+                                        Change night
+                                    </button>
+                                )}
+                            </div>
+                        )}
                         {/* Kept for screen readers on phones, where the line is
                             not worth the vertical space the map needs. */}
                         <DialogDescription className="sr-only sm:not-sr-only">
                             Tap a section and we&apos;ll find the best seats together — or pick your own.
                         </DialogDescription>
                     </DialogHeader>
-                    {open && (
+                    {open && multiNight && !night && (
+                        /* Night first. Nothing on the map is meaningful until we
+                           know which night: a seat sold for Saturday is free for
+                           Sunday. */
+                        <div className="flex-1 min-h-0 overflow-y-auto">
+                            {onSaleNights.length === 0 ? (
+                                <p className="py-10 text-center text-muted-foreground">
+                                    No nights are on sale right now.
+                                </p>
+                            ) : (
+                                <div className="grid gap-3 sm:grid-cols-2 max-w-2xl">
+                                    {onSaleNights.map(n => (
+                                        <button
+                                            key={n.id}
+                                            type="button"
+                                            onClick={() => setNightId(n.id)}
+                                            className="flex items-center gap-3 rounded-lg border p-4 text-left hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                        >
+                                            <CalendarDays className="h-5 w-5 shrink-0 text-primary" />
+                                            <span className="font-semibold">{n.label}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
+                    {open && (!multiNight || night) && (
                         <div className="flex-1 min-h-0 flex flex-col min-w-0">
-                            <SeatMapPicker eventId={eventId} maxPerOrder={maxPerOrder} legendTierIds={legendTierIds} />
+                            {/* key: a different night is a different map. Remounting
+                                drops the old night's selection and status outright
+                                (its holds are released by the picker's unmount),
+                                rather than trusting every piece of state to
+                                notice the night changed. */}
+                            <SeatMapPicker
+                                key={night?.id ?? 'single'}
+                                eventId={eventId}
+                                maxPerOrder={maxPerOrder}
+                                legendTierIds={legendTierIds}
+                                occurrenceId={night?.id}
+                            />
                         </div>
                     )}
                 </DialogContent>
