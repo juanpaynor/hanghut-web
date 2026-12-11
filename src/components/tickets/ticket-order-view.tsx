@@ -477,6 +477,26 @@ export function TicketOrderView({
                             </p>
                         )}
 
+                        {/* Whose tickets these are. Inside the card, not floating on the
+                            page: the page background is the organizer's (often dark or
+                            an image), and muted text on it was unreadable on most
+                            designs. The card's own colours are always legible. */}
+                        {tickets.length > 0 && (
+                            <div className="mt-2 flex items-end justify-between gap-3 border-t pt-3">
+                                <div className="min-w-0">
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                        {order.buyer_name ? 'Ticket holder' : 'Your order'}
+                                    </p>
+                                    {order.buyer_name && (
+                                        <p className="truncate text-lg font-bold leading-tight">{order.buyer_name}</p>
+                                    )}
+                                </div>
+                                <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs font-semibold tabular-nums">
+                                    {tickets.length} ticket{tickets.length !== 1 ? 's' : ''}
+                                </span>
+                            </div>
+                        )}
+
                         {/* The join link. Reaching this page means holding the order
                             token, so this is the one surface allowed to show it. A
                             refunded order gets null from the RPC and falls through
@@ -521,10 +541,6 @@ export function TicketOrderView({
                     </div>
                 ) : (
                     <>
-                        <p className="px-1 text-sm text-muted-foreground">
-                            {tickets.length} ticket{tickets.length !== 1 ? 's' : ''}
-                            {order.buyer_name ? ` · ${order.buyer_name}` : ''}
-                        </p>
                         {tickets.map((t) => <TicketCard key={t.id} t={t} />)}
 
                         {/* Badges earned from this organizer. Placed after the
