@@ -103,7 +103,7 @@ export async function saveRegistrationQuestions(eventId: string, questions: Regi
             if (key) idForKey.set(key, ids[i])
         })
 
-        const rows = questions.map((q, index) => {
+        const builtRows = questions.map((q, index) => {
             const id = ids[index]
             const dependsOnId = q.depends_on_key ? idForKey.get(q.depends_on_key) ?? null : null
             return {
@@ -136,6 +136,46 @@ export async function saveRegistrationQuestions(eventId: string, questions: Regi
                 option_images: pruneOptionImages(q.option_images, cleanOptions(q.options)),
             }
         })
+
+        // ONE "Attendee name" and ONE "Attendee email" per event.
+        //
+        // uniq_question_system_role_per_event enforces it, and a payload carrying
+        // two of the same role failed the whole save with a raw "duplicate key
+        // value" -- which is what happened when a ticket's question dialog, which
+        // only sees its own ticket's questions, added the pair a second time for
+        // another ticket. Any client can send that (an old open tab, the app), so
+        // it is settled HERE: the duplicates fold into one question asked on every
+        // ticket any of them named. The keeper is the row that already exists, so
+        // the answers it has collected stay attached to it.
+        const keeperForRole = new Map<string, string>()
+        for (const r of builtRows) {
+            if (!r.system_role) continue
+            const current = keeperForRole.get(r.system_role)
+            if (!current || (!existingIds.has(current) && existingIds.has(r.id))) {
+                keeperForRole.set(r.system_role, r.id)
+            }
+        }
+        const foldedInto = new Map<string, string>()   // dropped id -> keeper id
+        for (const r of builtRows) {
+            const keeper = r.system_role ? keeperForRole.get(r.system_role) : undefined
+            if (keeper && keeper !== r.id) foldedInto.set(r.id, keeper)
+        }
+        const rows = builtRows
+            .filter(r => !foldedInto.has(r.id))
+            .map(r => {
+                const dropped = builtRows.filter(d => foldedInto.get(d.id) === r.id)
+                const dependsOn = r.depends_on_question_id
+                    ? foldedInto.get(r.depends_on_question_id) ?? r.depends_on_question_id
+                    : null
+                if (dropped.length === 0) return { ...r, depends_on_question_id: dependsOn }
+                // null tier_ids = asked on every ticket; that wins over any list.
+                const scopes = [r, ...dropped].map(x => x.tier_ids)
+                const tier_ids = scopes.some(t => !t)
+                    ? null
+                    : Array.from(new Set(scopes.flatMap(t => t as string[])))
+                return { ...r, tier_ids, depends_on_question_id: dependsOn }
+            })
+            .map((r, i) => ({ ...r, display_order: i }))
 
         // Drop the dependency links first. Deleting a question that something
         // still points at would otherwise trip the FK ordering, and a row whose
@@ -178,7 +218,7 @@ export async function saveRegistrationQuestions(eventId: string, questions: Regi
             // doing it on every save would silently undo an organizer's own
             // "treat as…" choice each time they edited anything.
             const newChoiceIds = rows
-                .filter((r, i) => !existingIds.has(r.id) && questions[i].question_type === 'dropdown')
+                .filter(r => !existingIds.has(r.id) && r.question_type === 'dropdown')
                 .map(r => r.id)
             if (newChoiceIds.length > 0) {
                 const { error: kindError } = await adminSupabase
