@@ -205,6 +205,10 @@ export function RegistrationQuestionsManager({
                 options: [],
                 is_required: false,
                 display_order: prev.length,
+                // On by default (organizer's call, 2026-12-13): most questions
+                // are a drink, a meal, a selection the door hands over. Switch
+                // it off for anything private, like a phone number.
+                show_on_ticket: true,
                 ...newQuestionDefaults,
             }
         ])
@@ -266,6 +270,7 @@ export function RegistrationQuestionsManager({
                 tier_ids: tierIds,
                 per_attendee: true,
                 system_role: 'attendee_name',
+                show_on_ticket: true,
             },
             {
                 key: newKey(),
@@ -277,6 +282,8 @@ export function RegistrationQuestionsManager({
                 tier_ids: tierIds,
                 per_attendee: true,
                 system_role: 'attendee_email',
+                // An email address on a forwardable ticket link: off.
+                show_on_ticket: false,
             },
         ])
     }
