@@ -54,7 +54,7 @@ export async function syncLiveSeatMap(
 
   const { data: existingSeats } = await supabase
     .from('seats')
-    .select('id, status')
+    .select('id, status, section_id, row_label, seat_number')
     .eq('event_id', eventId)
   const existingStatus = new Map((existingSeats ?? []).map((s) => [s.id, s.status]))
 
@@ -202,35 +202,20 @@ export async function syncLiveSeatMap(
     }))
   )
 
-  // Guard the (section_id, row_label, seat_number) unique constraint. Hand-placed,
-  // straightened, or duplicated seats can collide on number within a row; bump any
-  // duplicate to the next free number in its section+row so the save never fails.
-  const seenPerSection = new Map<string, Set<string>>()
-  for (const rec of seatRecords) {
-    let seen = seenPerSection.get(rec.section_id)
-    if (!seen) { seen = new Set(); seenPerSection.set(rec.section_id, seen) }
-    let num = rec.seat_number
-    while (seen.has(`${rec.row_label}#${num}`)) num++
-    if (num !== rec.seat_number) {
-      rec.seat_number = num
-      rec.label = `${rec.row_label}${num}`
-    }
-    seen.add(`${rec.row_label}#${num}`)
-  }
-
-  if (seatRecords.length > 0) {
-    const { error: seatError } = await supabase
-      .from('seats')
-      .upsert(seatRecords, { onConflict: 'id' })
-    if (seatError) throw new Error(seatError.message)
-  }
-
-  // ── Remove seats/sections no longer in the canvas ─────────────────────
+  // ── Remove seats no longer in the canvas — BEFORE writing the new ones ──
+  // The (section_id, row_label, seat_number) constraint is checked row by row,
+  // never at the end of the statement. So a new or moved seat taking the label
+  // of a seat that is being deleted (organizer removed O26 and drew a fresh
+  // O26) used to fail the whole publish with
+  //   duplicate key value violates unique constraint
+  //   "seats_section_id_row_label_seat_number_key"
+  // because the old O26 was only deleted AFTER the upsert. Delete first.
   // Booked seats are never deleted — the map can't orphan a sold ticket.
   const keptSeatIds = new Set(seatRecords.map((s) => s.id))
   const staleCandidates = (existingSeats ?? [])
     .filter((s) => !keptSeatIds.has(s.id) && s.status !== 'booked')
     .map((s) => s.id)
+  let deletedSeatIds = new Set<string>()
 
   if (staleCandidates.length > 0) {
     // seats.status is NOT a safe proxy for "nothing points at this seat".
@@ -277,7 +262,74 @@ export async function syncLiveSeatMap(
         .delete()
         .in('id', staleSeatIds)
       if (delSeatError) throw new Error(delSeatError.message)
+      deletedSeatIds = new Set(staleSeatIds)
     }
+  }
+
+  // Guard the (section_id, row_label, seat_number) unique constraint. Hand-placed,
+  // straightened, or duplicated seats can collide on number within a row; bump any
+  // duplicate to the next free number in its section+row so the save never fails.
+  //
+  // Seeded with the seats that are NOT in the canvas but survive it (sold, or a
+  // live ticket still points at them): they keep their label, so an incoming
+  // seat must not take it.
+  const seenPerSection = new Map<string, Set<string>>()
+  const seenFor = (sectionId: string) => {
+    let seen = seenPerSection.get(sectionId)
+    if (!seen) { seen = new Set(); seenPerSection.set(sectionId, seen) }
+    return seen
+  }
+  for (const s of existingSeats ?? []) {
+    if (keptSeatIds.has(s.id) || deletedSeatIds.has(s.id)) continue
+    seenFor(s.section_id).add(`${s.row_label}#${s.seat_number}`)
+  }
+  const canvasSeatById = new Map(canvasData.sections.flatMap((sec) => sec.seats.map((seat) => [seat.id, seat] as const)))
+  let bumpedAgainstSurvivor = false
+  for (const rec of seatRecords) {
+    const seen = seenFor(rec.section_id)
+    let num = rec.seat_number
+    while (seen.has(`${rec.row_label}#${num}`)) num++
+    if (num !== rec.seat_number) {
+      rec.seat_number = num
+      rec.label = `${rec.row_label}${num}`
+      // Keep the canvas in step so the editor, the published snapshot and the
+      // seats table agree on the label.
+      const seat = canvasSeatById.get(rec.id)
+      if (seat) { seat.seatNumber = num; seat.label = rec.label; bumpedAgainstSurvivor = true }
+    }
+    seen.add(`${rec.row_label}#${num}`)
+  }
+  if (bumpedAgainstSurvivor) {
+    const { error: reMapError } = await supabase
+      .from('event_seat_maps')
+      .update({ canvas_data: canvasData as unknown as Record<string, unknown> })
+      .eq('id', seatMap.id)
+    if (reMapError) throw new Error(reMapError.message)
+  }
+
+  // Park every KEPT seat whose label or section is changing on a temporary,
+  // per-seat-unique row label first. Otherwise a swap or a shift (row P moved
+  // up a number, A1 <-> A2) collides with a seat that has not yet moved out of
+  // the way, for the same row-by-row reason as above.
+  const existingById = new Map((existingSeats ?? []).map((s) => [s.id, s]))
+  const movers = seatRecords.filter((rec) => {
+    const prev = existingById.get(rec.id)
+    return !!prev && (prev.section_id !== rec.section_id
+      || prev.row_label !== rec.row_label
+      || prev.seat_number !== rec.seat_number)
+  })
+  if (movers.length > 0) {
+    const { error: parkError } = await supabase
+      .from('seats')
+      .upsert(movers.map((rec) => ({ ...rec, row_label: `~moving~${rec.id}` })), { onConflict: 'id' })
+    if (parkError) throw new Error(parkError.message)
+  }
+
+  if (seatRecords.length > 0) {
+    const { error: seatError } = await supabase
+      .from('seats')
+      .upsert(seatRecords, { onConflict: 'id' })
+    if (seatError) throw new Error(seatError.message)
   }
 
   const keptSectionIds = canvasData.sections.map((s) => s.id)
