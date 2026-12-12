@@ -848,7 +848,14 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
                 }
             }
 
-            if (approvedRegistrationId && registrationId && tierAnswers.length > 0) {
+            // Gated on registrationId ALONE. It used to also require
+            // approvedRegistrationId, which is null on a fresh checkout (direct
+            // link, new tab): STEP 1 creates the registration in this same call,
+            // so this pass was skipped and guests 2..N's per-attendee answers
+            // were silently dropped. Running it after STEP 1 cannot duplicate
+            // anything: upsert_registration_answers replaces per
+            // (question_id, attendee_index). Found by the app team, #413.
+            if (registrationId && tierAnswers.length > 0) {
                 const { error: answerError } = await supabase.rpc('upsert_registration_answers', {
                     p_registration_id: registrationId,
                     p_answers: tierAnswers,
