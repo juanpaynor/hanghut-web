@@ -40,6 +40,9 @@ export async function processScan(code: string, eventId?: string): Promise<ScanR
             // RPC returns { success, message, ticket, details } matches ScanResult structure mostly
             // but we might need to map it if exact types differ.
             // Our RPC returns jsonb which maps to any.
+            if (rpcResult.success && rpcResult.ticket?.id) {
+                rpcResult.ticket.answers = await ticketAnswers(adminClient, rpcResult.ticket.id)
+            }
             return rpcResult as ScanResult
         } else if (rpcError?.code === 'P0013') {
             // WRONG NIGHT. A ticket for one night of a multi-night event, scanned
@@ -64,7 +67,26 @@ export async function processScan(code: string, eventId?: string): Promise<ScanR
     }
 
     console.log('[Scan] Falling back to Legacy Logic...')
-    return processScanLegacy(adminClient, user.id, code, eventId)
+    const legacy = await processScanLegacy(adminClient, user.id, code, eventId)
+    if (legacy.success && legacy.ticket?.id) {
+        legacy.ticket.answers = await ticketAnswers(adminClient, legacy.ticket.id)
+    }
+    return legacy
+}
+
+/**
+ * The answers the organizer marked "Show on ticket" (e.g. "Drink: Coke"), so
+ * the door can hand over the right thing. The same function the ticket page
+ * uses. Never allowed to fail a scan: an admission matters more than a label.
+ */
+async function ticketAnswers(adminClient: any, ticketId: string) {
+    try {
+        const { data, error } = await adminClient.rpc('get_ticket_display_answers', { p_ticket_id: ticketId })
+        if (error || !Array.isArray(data)) return []
+        return data as { question_id: string; label: string; values: string[] }[]
+    } catch {
+        return []
+    }
 }
 
 // Legacy Logic (Refactored from original processScan)

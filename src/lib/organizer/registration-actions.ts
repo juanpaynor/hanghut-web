@@ -127,6 +127,10 @@ export async function saveRegistrationQuestions(eventId: string, questions: Regi
                 // answer, so a section header is forced off -- the same
                 // reasoning as is_required just above.
                 per_attendee: q.question_type === 'section' ? false : !!q.per_attendee,
+                // Same idea: nothing to print for a section, and a file answer is
+                // a link to a private upload, which must never sit on a ticket.
+                show_on_ticket: q.question_type === 'section' || q.question_type === 'file'
+                    ? false : !!q.show_on_ticket,
                 // Only ever set by "Collect every attendee's name". A partial
                 // index makes (event_id, system_role) unique, so an event can
                 // never end up with two questions claiming to hold the name.
@@ -275,6 +279,7 @@ export async function getRegistrationQuestions(eventId: string): Promise<Registr
         // `?? false` not `|| false`: the column is missing entirely until the
         // migration lands, and an absent flag must read as off, never crash.
         per_attendee: q.per_attendee ?? false,
+        show_on_ticket: q.show_on_ticket ?? false,
         system_role: q.system_role ?? null,
     })) as RegistrationQuestion[]
 }

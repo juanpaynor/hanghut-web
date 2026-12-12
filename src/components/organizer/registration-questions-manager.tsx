@@ -55,6 +55,13 @@ export interface RegistrationQuestion {
      * needs each holder's own choice, not one for the whole group.
      */
     per_attendee?: boolean
+    /**
+     * Print this question's answer on the buyer's ticket page and on the door
+     * scanner (e.g. "Drink: Coke"). OFF by default: a ticket link gets
+     * forwarded, so a phone number or emergency contact must never land on it
+     * unless the organizer chose that.
+     */
+    show_on_ticket?: boolean
 }
 
 const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
@@ -847,6 +854,29 @@ export function RegistrationQuestionsManager({
                                                     </span>
                                                 </button>
                                             </div>
+                                        </div>
+                                    )}
+
+                                    {/* Print the answer on the ticket + scanner. Not offered
+                                        for a section (no answer) or a file (a link to a
+                                        private upload has no business on a ticket). */}
+                                    {q.question_type !== 'section' && q.question_type !== 'file' && (
+                                        <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+                                            <div>
+                                                <Label className="text-xs flex items-center gap-1.5">
+                                                    <Ticket className="h-3.5 w-3.5" /> Show the answer on the ticket
+                                                </Label>
+                                                <p className="mt-1 text-[11px] text-muted-foreground">
+                                                    {q.per_attendee
+                                                        ? "Each person's answer appears on their own ticket and when it's scanned at the door. Good for a drink or a meal."
+                                                        : "The answer appears on every ticket in the order and when it's scanned at the door."}
+                                                    {' '}Leave this off for anything private, like a phone number.
+                                                </p>
+                                            </div>
+                                            <Switch
+                                                checked={!!q.show_on_ticket}
+                                                onCheckedChange={(checked) => updateQuestion(index, { show_on_ticket: checked })}
+                                            />
                                         </div>
                                     )}
 

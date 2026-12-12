@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { Html5Qrcode } from 'html5-qrcode'
 import { processScan, processMerchScan, ScanResult, getEventCheckInStats } from '@/lib/scanner/scan-actions'
+import { summariseAnswers } from '@/lib/tickets/answer-summary'
 import { useToast } from '@/hooks/use-toast'
 import { Loader2, Camera, Keyboard, XCircle, CheckCircle, Search, QrCode, Users, ShoppingBag } from 'lucide-react'
 import { Input } from '@/components/ui/input'
@@ -360,6 +361,17 @@ export function WebScanner({ events }: WebScannerProps) {
                                             <div className="bg-white/80 p-3 rounded-lg mt-3 border border-green-600/20">
                                                 <p className="text-muted-foreground uppercase text-xs tracking-wider mb-1">Seat</p>
                                                 <p className="font-bold text-2xl text-slate-900">{formatSeat(lastResult.ticket)}</p>
+                                            </div>
+                                        )}
+                                        {/* "Show on ticket" answers: what to hand over at the door. */}
+                                        {Array.isArray(lastResult.ticket.answers) && lastResult.ticket.answers.length > 0 && (
+                                            <div className="bg-white/80 p-3 rounded-lg mt-3 border border-green-600/20 space-y-1.5 text-left">
+                                                {lastResult.ticket.answers.map((a: { question_id: string; label: string; values: string[] }) => (
+                                                    <div key={a.question_id} className="flex items-baseline justify-between gap-3">
+                                                        <span className="text-muted-foreground uppercase text-xs tracking-wider">{a.label}</span>
+                                                        <span className="font-bold text-lg text-slate-900 text-right break-words">{summariseAnswers(a.values)}</span>
+                                                    </div>
+                                                ))}
                                             </div>
                                         )}
                                         {(lastResult.ticket?.admits ?? 1) > 1 && (

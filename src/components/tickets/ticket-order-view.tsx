@@ -4,6 +4,7 @@ import { TicketBadges, type TicketBadge } from '@/components/tickets/ticket-badg
 import { TicketAppPromo } from '@/components/tickets/ticket-app-promo'
 import { CalendarClock, MapPin, Ticket as TicketIcon, Armchair, CheckCircle2, ExternalLink, Globe, Video } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { summariseAnswers } from '@/lib/tickets/answer-summary'
 import { formatEventDateTimeWithEnd, formatEventDate, formatEventTime, formatInManila, isMultiDayEvent } from '@/lib/datetime'
 
 // The rendering half of the hosted ticket page, split out so /t/[token] (ISR,
@@ -28,7 +29,10 @@ interface OrderTicket {
     tier: string | null
     tier_sort: number | null
     seat_info: SeatInfo | null
+    /** Answers the organizer marked "Show on ticket" (get_ticket_display_answers). */
+    answers?: TicketAnswer[]
 }
+interface TicketAnswer { question_id: string; label: string; values: string[] }
 interface TicketLink { label?: string; url?: string }
 interface TicketBranding {
     colors?: { primary?: string; accent?: string }
@@ -221,6 +225,21 @@ export function TicketOrderView({
         </div>
     ) : null
 
+    // ── Answers printed on the ticket ("Drink: Coke") ───────
+    function AnswerLines({ answers, className }: { answers?: TicketAnswer[]; className?: string }) {
+        if (!answers || answers.length === 0) return null
+        return (
+            <dl className={`w-full space-y-1 text-sm ${className ?? ''}`}>
+                {answers.map((a) => (
+                    <div key={a.question_id} className="flex items-baseline justify-between gap-3">
+                        <dt className="shrink-0 text-xs text-muted-foreground">{a.label}</dt>
+                        <dd className="min-w-0 text-right font-semibold break-words">{summariseAnswers(a.values)}</dd>
+                    </div>
+                ))}
+            </dl>
+        )
+    }
+
     // ── Per-template ticket card ────────────────────────────
     function TicketCard({ t }: { t: OrderTicket }) {
         const badge = statusBadge(t.status)
@@ -245,6 +264,7 @@ export function TicketOrderView({
                                 <Armchair className="h-4 w-4 text-muted-foreground" /> {seat}
                             </p>
                         )}
+                        <AnswerLines answers={t.answers} className="max-w-xs border-t pt-3" />
                         {showNumber && t.ticket_number && (
                             <p className="font-mono text-xs text-muted-foreground">{t.ticket_number}</p>
                         )}
@@ -274,6 +294,7 @@ export function TicketOrderView({
                                 <Armchair className="h-4 w-4 text-muted-foreground" /> {seat}
                             </p>
                         )}
+                        <AnswerLines answers={t.answers} />
                         {showNumber && t.ticket_number && (
                             <p className="font-mono text-[11px] text-muted-foreground">{t.ticket_number}</p>
                         )}
@@ -355,6 +376,11 @@ export function TicketOrderView({
                             <span className="text-sm font-semibold">{seat}</span>
                         </div>
                     )}
+                    {t.answers && t.answers.length > 0 && (
+                        <div className="mx-5 mt-3 rounded-lg bg-muted/60 px-3 py-2">
+                            <AnswerLines answers={t.answers} />
+                        </div>
+                    )}
 
                     {/* Perforation */}
                     <div className="relative mt-5 flex items-center">
@@ -406,6 +432,7 @@ export function TicketOrderView({
                             <Armchair className="h-4 w-4 text-muted-foreground" /> {seat}
                         </p>
                     )}
+                    <AnswerLines answers={t.answers} className="max-w-xs border-t pt-3" />
                     {showNumber && t.ticket_number && (
                         <p className="font-mono text-xs text-muted-foreground">{t.ticket_number}</p>
                     )}
