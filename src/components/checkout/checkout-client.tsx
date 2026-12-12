@@ -168,9 +168,11 @@ interface CheckoutClientProps {
     night?: { id: string; label: string } | null
     /** Server-resolved approved registration for this buyer (returning approved users). */
     approvedRegistrationId?: string | null
+    /** Organizer's heading over the per-person questions. Default "Who is coming?". */
+    attendeeHeading?: string | null
 }
 
-export function CheckoutClient({ event, quantity, user, tier, customTos, termsDocuments = [], organizerName, registrationQuestions = [], subscriberDiscount = null, selectedSeatIds = [], selectedSeats = [], seatArrangement = null, night = null, approvedRegistrationId: serverApprovedRegistrationId = null }: CheckoutClientProps) {
+export function CheckoutClient({ event, quantity, user, tier, customTos, termsDocuments = [], organizerName, registrationQuestions = [], subscriberDiscount = null, selectedSeatIds = [], selectedSeats = [], seatArrangement = null, night = null, approvedRegistrationId: serverApprovedRegistrationId = null, attendeeHeading = null }: CheckoutClientProps) {
     const router = useRouter()
     const searchParams = useSearchParams()
     const { toast } = useToast()
@@ -1342,7 +1344,7 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
                                 {/* Never "A few more details": the ORDER-level card above
                                     already uses that title, and two identical headings
                                     stacked on one page is what the buyer actually sees. */}
-                                {'Who is coming?'}
+                                {attendeeHeading?.trim() || 'Who is coming?'}
                             </CardTitle>
                             <CardDescription>
                                 {attendeeSlots.length > 1

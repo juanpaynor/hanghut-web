@@ -14,7 +14,7 @@ import {
 import { useToast } from '@/hooks/use-toast'
 import { Switch } from '@/components/ui/switch'
 import { saveRegistrationQuestions, uploadQuestionHelpImage } from '@/lib/organizer/registration-actions'
-import { setRegistrationFlowOrder, setRegistrationFormLayout } from '@/lib/organizer/registration-layout-actions'
+import { setRegistrationFlowOrder, setRegistrationFormLayout, setAttendeeHeading } from '@/lib/organizer/registration-layout-actions'
 import { cn } from '@/lib/utils'
 
 export type QuestionType =
@@ -107,6 +107,8 @@ interface Props {
     tiers?: Tier[]
     /** 'stepper' asks one question per screen; 'single' shows the whole form at once. */
     initialFormLayout?: 'stepper' | 'single'
+    /** The organizer's heading over the per-person questions at checkout. */
+    initialAttendeeHeading?: string | null
     /** 'ticket_first' lets checkout ask these instead of the event page. */
     initialFlowOrder?: 'questions_first' | 'ticket_first'
     /**
@@ -170,7 +172,7 @@ interface Props {
 }
 
 export function RegistrationQuestionsManager({
-    eventId, initialQuestions, tiers, initialFormLayout, initialFlowOrder, canOrderTicketFirst,
+    eventId, initialQuestions, tiers, initialFormLayout, initialAttendeeHeading, initialFlowOrder, canOrderTicketFirst,
     orderValue, onOrderChange,
     saveFn, heading, subheading, onChange, hideSave, advanced = true,
     newQuestionDefaults, showFormSettings = true, eventAttendeeFields = [],
@@ -183,6 +185,9 @@ export function RegistrationQuestionsManager({
     // undefined = follow the auto rule below; true/false = the organizer decided.
     const [openAdvanced, setOpenAdvanced] = useState<Record<string, boolean | undefined>>({})
     const [layout, setLayout] = useState<'stepper' | 'single'>(initialFormLayout ?? 'stepper')
+    const [attendeeHeading, setAttendeeHeadingText] = useState(initialAttendeeHeading ?? '')
+    const [savedAttendeeHeading, setSavedAttendeeHeading] = useState(initialAttendeeHeading ?? '')
+    const [savingHeading, setSavingHeading] = useState(false)
     const [savedOrder, setSavedOrder] = useState<'questions_first' | 'ticket_first'>(
         initialFlowOrder ?? 'questions_first'
     )
@@ -405,6 +410,19 @@ export function RegistrationQuestionsManager({
         }
     }
 
+    async function saveAttendeeHeading() {
+        if (!eventId || attendeeHeading.trim() === savedAttendeeHeading.trim()) return
+        setSavingHeading(true)
+        const res = await setAttendeeHeading(eventId, attendeeHeading)
+        setSavingHeading(false)
+        if (res?.error) {
+            toast({ title: 'Could not save the heading', description: res.error, variant: 'destructive' })
+            return
+        }
+        setSavedAttendeeHeading(attendeeHeading.trim())
+        toast({ title: 'Heading saved' })
+    }
+
     async function changeOrder(next: 'questions_first' | 'ticket_first') {
         // Create wizard: hand it up, it travels with the form.
         if (onOrderChange) { onOrderChange(next); return }
@@ -481,6 +499,36 @@ export function RegistrationQuestionsManager({
                                 </span>
                             </span>
                         </button>
+                    </div>
+                </Card>
+            )}
+
+            {/* The heading over the per-person block at checkout. Only offered
+                once a question is asked per person, since otherwise there is no
+                such block to title. */}
+            {showFormSettings && eventId && questions.some(q => q.per_attendee) && (
+                <Card className="p-4">
+                    <Label htmlFor="attendee-heading" className="text-sm font-medium">Heading for the per-person questions</Label>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                        Shown at checkout above the questions each person answers. Leave it empty to use &ldquo;Who is coming?&rdquo;
+                    </p>
+                    <div className="mt-3 flex gap-2">
+                        <Input
+                            id="attendee-heading"
+                            value={attendeeHeading}
+                            maxLength={80}
+                            placeholder="Who is coming?"
+                            onChange={(e) => setAttendeeHeadingText(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void saveAttendeeHeading() } }}
+                        />
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => void saveAttendeeHeading()}
+                            disabled={savingHeading || attendeeHeading.trim() === savedAttendeeHeading.trim()}
+                        >
+                            {savingHeading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Save'}
+                        </Button>
                     </div>
                 </Card>
             )}

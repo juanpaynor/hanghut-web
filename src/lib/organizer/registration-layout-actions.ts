@@ -43,6 +43,28 @@ async function writeRegistrationConfig(
     return { success: true }
 }
 
+/**
+ * The heading over the per-person questions at checkout. Defaults to "Who is
+ * coming?", which reads wrong on an event whose per-person question is really
+ * "pick your artist" or "choose your drink". null puts the default back.
+ */
+export async function setAttendeeHeading(
+    eventId: string,
+    heading: string | null,
+): Promise<{ success?: boolean; error?: string }> {
+    const clean = (heading ?? '').replace(/\s+/g, ' ').trim()
+    if (clean.length > 80) return { error: 'Keep the heading under 80 characters.' }
+
+    const auth = await authorizeEventSettings(eventId)
+    if ('error' in auth) return { error: auth.error }
+
+    return writeRegistrationConfig(
+        eventId,
+        (auth.event.layout_config ?? {}) as Record<string, unknown>,
+        { attendee_heading: clean || null },
+    )
+}
+
 export type RegistrationFormLayout = 'stepper' | 'single'
 
 /**

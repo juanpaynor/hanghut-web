@@ -55,6 +55,7 @@ export default async function CheckoutPage({
                 custom_tos,
                 require_approval,
                 invite_only,
+                layout_config,
                 organizer:partners (
                     id,
                     business_name,
@@ -282,6 +283,7 @@ export default async function CheckoutPage({
                     seatArrangement={seatArrangement}
                     night={night}
                     approvedRegistrationId={approvedRegistrationId}
+                    attendeeHeading={(event as any).layout_config?.registration?.attendee_heading ?? null}
                 />
             </main>
         </div>

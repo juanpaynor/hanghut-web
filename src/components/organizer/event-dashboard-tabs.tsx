@@ -339,6 +339,7 @@ export function EventDashboardTabs({
                     initialQuestions={initialQuestions}
                     tiers={tiers}
                     initialFormLayout={event?.layout_config?.registration?.layout}
+                    initialAttendeeHeading={event?.layout_config?.registration?.attendee_heading}
                     initialFlowOrder={event?.layout_config?.registration?.order}
                     // Free, approval and invite-only events cannot put the
                     // ticket first — see setRegistrationFlowOrder. Mirrored
