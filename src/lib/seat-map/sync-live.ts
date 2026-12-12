@@ -52,10 +52,19 @@ export async function syncLiveSeatMap(
     .eq('event_id', eventId)
   const ownSectionIds = new Set((ownSections ?? []).map((s) => s.id))
 
-  const { data: existingSeats } = await supabase
+  // PAGED. PostgREST returns at most 1,000 rows per request, silently. A
+  // 1,387-seat map used to come back as 1,000 seats: the other 387 were taken
+  // for brand-new seats, given fresh ids, and re-inserted on top of their own
+  // labels -> "duplicate key ... seats_section_id_row_label_seat_number_key".
+  // Every read below that can exceed 1,000 rows goes through fetchAll.
+  const existingSeats = await fetchAll<{
+    id: string; status: string; section_id: string; row_label: string; seat_number: number
+  }>((from, to) => supabase
     .from('seats')
     .select('id, status, section_id, row_label, seat_number')
     .eq('event_id', eventId)
+    .order('id')
+    .range(from, to))
   const existingStatus = new Map((existingSeats ?? []).map((s) => [s.id, s.status]))
 
   for (const section of canvasData.sections) {
@@ -227,12 +236,13 @@ export async function syncLiveSeatMap(
     //   update or delete on table "seats" violates foreign key constraint
     //   "tickets_seat_id_fkey" on table "tickets"
     // Ask the tickets table instead of trusting the seat's own status.
-    const { data: refs, error: refError } = await supabase
+    const refs = await fetchAll<{ id: string; seat_id: string | null; status: string }>((from, to) => supabase
       .from('tickets')
       .select('id, seat_id, status')
       .eq('event_id', eventId)
       .not('seat_id', 'is', null)
-    if (refError) throw new Error(refError.message)
+      .order('id')
+      .range(from, to))
 
     const staleSet = new Set(staleCandidates)
     const pointingAtStale = (refs ?? []).filter((t) => t.seat_id && staleSet.has(t.seat_id))
@@ -243,11 +253,12 @@ export async function syncLiveSeatMap(
     // forever. 'reserved' is a checkout in flight, and 'valid'/'used' are real
     // tickets — those keep their seat, and the seat survives with them.
     const releasable = pointingAtStale.filter((t) => t.status === 'available').map((t) => t.id)
-    if (releasable.length > 0) {
+    // Chunked: ids travel in the URL, and a few hundred of them overflow it.
+    for (const ids of chunk(releasable, 200)) {
       const { error: clearError } = await supabase
         .from('tickets')
         .update({ seat_id: null })
-        .in('id', releasable)
+        .in('id', ids)
       if (clearError) throw new Error(clearError.message)
     }
 
@@ -256,14 +267,14 @@ export async function syncLiveSeatMap(
     )
     const staleSeatIds = staleCandidates.filter((id) => !stillReferenced.has(id))
 
-    if (staleSeatIds.length > 0) {
+    for (const ids of chunk(staleSeatIds, 200)) {
       const { error: delSeatError } = await supabase
         .from('seats')
         .delete()
-        .in('id', staleSeatIds)
+        .in('id', ids)
       if (delSeatError) throw new Error(delSeatError.message)
-      deletedSeatIds = new Set(staleSeatIds)
     }
+    deletedSeatIds = new Set(staleSeatIds)
   }
 
   // Guard the (section_id, row_label, seat_number) unique constraint. Hand-placed,
@@ -447,3 +458,22 @@ export async function syncLiveSeatMap(
   return seatMap
 }
 
+/** Read every row of a query, 1,000 at a time (PostgREST's silent cap). */
+async function fetchAll<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+): Promise<T[]> {
+  const size = 1000
+  const all: T[] = []
+  for (let from = 0; ; from += size) {
+    const { data, error } = await page(from, from + size - 1)
+    if (error) throw new Error(error.message)
+    all.push(...(data ?? []))
+    if (!data || data.length < size) return all
+  }
+}
+
+function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = []
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
+  return out
+}
