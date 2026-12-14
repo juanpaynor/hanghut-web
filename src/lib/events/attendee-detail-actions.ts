@@ -47,6 +47,8 @@ export interface DetailQuestion {
     depends_on_values: string[] | null
     tier_ids: string[] | null
     option_images: Record<string, string> | null
+    per_attendee?: boolean
+    answer_later?: boolean
 }
 
 /** Why a slot has no answers of its own. The page says something different for each. */
@@ -59,6 +61,8 @@ export interface DetailSlot {
     tier: string | null
     tier_id: string | null
     ordered_at: string
+    /** Only on a friend's link: their own ticket, to show at the door. */
+    qr_code?: string | null
     status: {
         answer_source: AnswerSource
         answers: { question_id: string; answer: string | null }[]
@@ -81,6 +85,8 @@ export interface DetailBundle {
     /** 'buyer' = every ticket this buyer holds on this event; 'ticket' = one slot. */
     scope?: 'buyer' | 'ticket'
     closed?: boolean
+    /** When these links stop accepting changes (organizer deadline or event end). */
+    closes_at?: string | null
     event?: {
         id: string
         title: string
@@ -154,7 +160,7 @@ export async function saveAttendeeDetails(
         // question UUIDs, which help nobody reading this page.
         const code = (error as { code?: string }).code
         if (code === 'P0005') return { ok: false, error: 'Please answer all the required questions.' }
-        if (code === 'P0002') return { ok: false, error: 'This event has already taken place.' }
+        if (code === 'P0002') return { ok: false, error: 'These details are closed for changes now.' }
         if (code === 'P0001') return { ok: false, error: 'This link does not cover that ticket.' }
         if (code === 'P0003') return { ok: false, error: 'Those answers do not match this event.' }
         if (code === 'P0006') {

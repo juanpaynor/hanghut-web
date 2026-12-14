@@ -123,6 +123,8 @@ interface RegistrationQuestion {
     option_images?: Record<string, string> | null
     /** Ask this once per TICKET rather than once per order. */
     per_attendee?: boolean | null
+    /** Per-person question the buyer answers only for THEMSELVES; friends fill theirs in later. */
+    answer_later?: boolean | null
     /** Marks the auto-created attendee Name / Email fields. */
     system_role?: 'attendee_name' | 'attendee_email' | null
 }
@@ -304,6 +306,22 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
         () => Array.from({ length: attendeeCount }, (_, i) => i + 1),
         [attendeeCount]
     )
+
+    /**
+     * The per-person questions asked for ONE slot.
+     *
+     * "Let guests fill this in later" (answer_later): the buyer answers it for
+     * person 1 -- themselves -- and every other ticket's holder fills in their
+     * own through the link the buyer gets after paying. Only on one-person
+     * tickets: on a table (admits > 1) everyone shares one ticket and one link,
+     * so the whole party is still asked here.
+     */
+    const questionsForSlot = (idx: number) =>
+        idx === 1 || admitsPerTicket > 1
+            ? attendeeQuestions
+            : attendeeQuestions.filter(q => !q.answer_later)
+    const anyAnsweredLater = admitsPerTicket === 1 && attendeeSlots.length > 1
+        && attendeeQuestions.some(q => q.answer_later)
 
     /**
      * Ticket 1 inherits whatever the register step already collected.
@@ -712,7 +730,7 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
             // 4-ticket order leaves the buyer hunting through four identical
             // blocks for the one they missed.
             for (const idx of attendeeSlots) {
-                for (const q of attendeeQuestions) {
+                for (const q of questionsForSlot(idx)) {
                     if (q.is_required && isEmpty(regAnswers[answerKey(q.id, idx)])) {
                         toast({
                             title: "Required Field Missing",
@@ -843,7 +861,7 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
             // that no earlier call could possibly have stored, so it always
             // needs this pass.
             for (const idx of attendeeSlots) {
-                for (const q of attendeeQuestions) {
+                for (const q of questionsForSlot(idx)) {
                     const answer = answerText(regAnswers[answerKey(q.id, idx)])
                     if (answer.trim() === '') continue
                     tierAnswers.push({ question_id: q.id, answer, attendee_index: idx })
@@ -1350,7 +1368,9 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
                                 {attendeeSlots.length > 1
                                     ? (admitsPerTicket > 1
                                         ? `This admits ${attendeeSlots.length} people. Please give each person's details.`
-                                        : `You're buying ${attendeeSlots.length} tickets. Please answer for each one.`)
+                                        : anyAnsweredLater
+                                            ? `You're buying ${attendeeSlots.length} tickets. Fill in your own details. After you pay, you'll get a link for each friend to fill in theirs.`
+                                            : `You're buying ${attendeeSlots.length} tickets. Please answer for each one.`)
                                     : 'Details for the person attending.'}
                             </CardDescription>
                         </CardHeader>
@@ -1386,13 +1406,19 @@ export function CheckoutClient({ event, quantity, user, tier, customTos, termsDo
                                             )}
                                         </p>
                                     )}
-                                    <AttendeeSlotFields
-                                        eventId={event.id}
-                                        questions={attendeeQuestions}
-                                        regAnswers={regAnswers}
-                                        setRegAnswers={setRegAnswers}
-                                        attendeeIndex={idx}
-                                    />
+                                    {questionsForSlot(idx).length > 0 ? (
+                                        <AttendeeSlotFields
+                                            eventId={event.id}
+                                            questions={questionsForSlot(idx)}
+                                            regAnswers={regAnswers}
+                                            setRegAnswers={setRegAnswers}
+                                            attendeeIndex={idx}
+                                        />
+                                    ) : (
+                                        <p className="text-sm text-muted-foreground">
+                                            Your friend fills this in. You&apos;ll get their link after you pay.
+                                        </p>
+                                    )}
                                 </div>
                             ))}
                             {requireApproval && (

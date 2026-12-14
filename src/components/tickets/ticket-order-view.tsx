@@ -2,7 +2,7 @@ import { TicketQR } from '@/components/tickets/ticket-qr'
 import { TicketPdfButton } from '@/components/tickets/ticket-pdf-button'
 import { TicketBadges, type TicketBadge } from '@/components/tickets/ticket-badges'
 import { TicketAppPromo } from '@/components/tickets/ticket-app-promo'
-import { CalendarClock, MapPin, Ticket as TicketIcon, Armchair, CheckCircle2, ExternalLink, Globe, Video } from 'lucide-react'
+import { CalendarClock, MapPin, Ticket as TicketIcon, Armchair, CheckCircle2, ExternalLink, Globe, Video, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { summariseAnswers } from '@/lib/tickets/answer-summary'
 import { formatEventDateTimeWithEnd, formatEventDate, formatEventTime, formatInManila, isMultiDayEvent } from '@/lib/datetime'
@@ -120,13 +120,18 @@ function safeUrl(url: string): string {
     return `https://${u}`
 }
 
+/** Guests still to fill in their own details, for "fill in later" events. */
+export interface GuestDetailsSummary { outstanding: number; total: number; url: string }
+
 export function TicketOrderView({
     order,
     templateOverride,
+    guestDetails,
 }: {
     order: TicketOrder
     /** Preview-only override. Never read from or written to the database. */
     templateOverride?: TicketTemplate
+    guestDetails?: GuestDetailsSummary | null
 }) {
     const { event, organizer, tickets } = order
     const accent = organizer?.branding?.colors?.accent || organizer?.branding?.colors?.primary
@@ -568,6 +573,28 @@ export function TicketOrderView({
                     </div>
                 ) : (
                     <>
+                        {/* The buyer's way to hand each friend their own form (and
+                            ticket). Only on events where guests fill in their own
+                            details, and only while someone still has to. */}
+                        {guestDetails && guestDetails.outstanding > 0 && (
+                            <a
+                                href={guestDetails.url}
+                                className="flex items-start gap-3 rounded-2xl border-2 border-dashed bg-background p-4 transition-colors hover:border-foreground/30"
+                            >
+                                <Users className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
+                                <span className="min-w-0">
+                                    <span className="block text-sm font-semibold">
+                                        {guestDetails.outstanding} of {guestDetails.total} guests still need to fill in their details
+                                    </span>
+                                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                                        Send each friend their own link. They fill in their details and get their ticket.
+                                    </span>
+                                    <span className="mt-2 inline-block text-xs font-semibold underline underline-offset-2">
+                                        Send links to my guests
+                                    </span>
+                                </span>
+                            </a>
+                        )}
                         {tickets.map((t) => <TicketCard key={t.id} t={t} />)}
 
                         {/* Badges earned from this organizer. Placed after the

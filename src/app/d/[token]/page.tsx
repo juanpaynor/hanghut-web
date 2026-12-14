@@ -6,6 +6,7 @@ import { CalendarDays, MapPin, ClipboardList } from 'lucide-react'
 import { getAttendeeDetails } from '@/lib/events/attendee-detail-actions'
 import { classifyToken } from '@/lib/events/attendee-detail-token'
 import { AttendeeDetailsClient } from '@/components/attendee/attendee-details-client'
+import { TicketQR } from '@/components/tickets/ticket-qr'
 
 /**
  * /d/<token> — fill in the details for each attendee on a booking.
@@ -57,6 +58,12 @@ export default async function AttendeeDetailsPage({
     const { event, organizer } = bundle
     const slots = bundle.tickets ?? []
     const outstanding = slots.filter(s => !s.status.complete).length
+    // A friend's link carries their own ticket, so they can get in without the
+    // buyer forwarding a screenshot. Ownership stays with the buyer.
+    const friendTicket = bundle.scope === 'ticket' ? slots.find(s => s.qr_code) : undefined
+    // The organizer's deadline, when it comes before the event itself.
+    const closesAt = bundle.closes_at ? new Date(bundle.closes_at) : null
+    const deadlineBeforeEvent = !!closesAt && closesAt.getTime() < new Date(event.start_datetime).getTime() + 60_000
 
     return (
         <main className="min-h-screen bg-background">
@@ -95,10 +102,23 @@ export default async function AttendeeDetailsPage({
                         )}
                     </div>
 
+                    {friendTicket && (
+                        <div className="mb-6 flex flex-col items-center gap-2 rounded-2xl border bg-background p-5">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Your ticket</p>
+                            <TicketQR value={friendTicket.qr_code!} size={200} />
+                            <p className="font-mono text-xs text-muted-foreground">
+                                {friendTicket.ticket_number}{friendTicket.tier ? ` · ${friendTicket.tier}` : ''}
+                            </p>
+                            <p className="text-xs text-muted-foreground">Show this at the door.</p>
+                        </div>
+                    )}
+
                     {bundle.closed ? (
                         <p className="rounded-lg border bg-muted/30 p-4 text-sm">
-                            This event has already taken place, so its attendee details are closed for
-                            changes. Nothing below can be edited.
+                            {deadlineBeforeEvent
+                                ? `${organizer?.name ?? 'The organizer'}'s deadline for these details has passed, so they are closed for changes.`
+                                : 'This event has already taken place, so its attendee details are closed for changes.'}
+                            {' '}Nothing below can be edited.
                         </p>
                     ) : (
                         <div className="rounded-lg border bg-muted/30 p-4 text-sm space-y-2">
@@ -112,13 +132,23 @@ export default async function AttendeeDetailsPage({
                             {outstanding > 0 && (
                                 <p className="text-muted-foreground">
                                     {slots.length > 1
-                                        ? 'Only one set of answers was collected across these tickets, so we need each attendee separately. You can also send any of them their own link to fill in.'
+                                        ? ((bundle.questions ?? []).some(q => q.answer_later)
+                                            ? 'Each guest fills in their own details. Tap "Get a link for this person" and send it to them, or fill theirs in yourself.'
+                                            : 'Only one set of answers was collected across these tickets, so we need each attendee separately. You can also send any of them their own link to fill in.')
                                         : 'It only takes a minute, and it is what gets them in without a queue at the door.'}
                                 </p>
                             )}
                             {outstanding === 0 && (
                                 <p className="text-muted-foreground">
                                     You can still change anything below if something is wrong.
+                                </p>
+                            )}
+                            {deadlineBeforeEvent && closesAt && (
+                                <p className="font-medium text-foreground">
+                                    Please fill these in by {closesAt.toLocaleString('en-PH', {
+                                        weekday: 'short', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit',
+                                        timeZone: 'Asia/Manila',
+                                    })}.
                                 </p>
                             )}
                         </div>

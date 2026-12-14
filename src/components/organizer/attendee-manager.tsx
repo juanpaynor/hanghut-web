@@ -48,6 +48,25 @@ import {
 } from '@/components/ui/alert-dialog'
 import { TicketPrintModal } from './ticket-print-modal'
 import type { EventEarnings } from '@/lib/organizer/event-earnings'
+import { summariseAnswers } from '@/lib/tickets/answer-summary'
+
+/**
+ * The per-person questions present in a set of attendees, in the order they
+ * first appear (the server returns each ticket's answers in question order).
+ * One column each, e.g. "Selection", in the list and in both exports.
+ */
+function personAnswerColumns(rows: Attendee[]): { id: string; label: string }[] {
+    const seen = new Map<string, string>()
+    for (const r of rows) for (const a of r.person_answers ?? []) {
+        if (!seen.has(a.question_id)) seen.set(a.question_id, a.label)
+    }
+    return [...seen.entries()].map(([id, label]) => ({ id, label }))
+}
+
+function personAnswerText(row: Attendee, questionId: string): string {
+    const a = (row.person_answers ?? []).find(x => x.question_id === questionId)
+    return a ? summariseAnswers(a.values) : ''
+}
 
 /** Rows per page. Shared by the fetch and the pager so the two can't drift. */
 const PAGE_SIZE = 20
@@ -79,6 +98,7 @@ interface AttendeeManagerProps {
 export function AttendeeManager({ eventId, initialAttendees, initialTotal, eventTitle, eventDate, eventVenue, publicBaseUrl }: AttendeeManagerProps) {
     const { toast } = useToast()
     const [attendees, setAttendees] = useState<Attendee[]>(initialAttendees)
+    const answerColumns = useMemo(() => personAnswerColumns(attendees), [attendees])
     const [total, setTotal] = useState(initialTotal)
     const [loading, setLoading] = useState(false)
 
@@ -565,7 +585,11 @@ export function AttendeeManager({ eventId, initialAttendees, initialTotal, event
         try {
             const rowsSource = await fetchAllForExport()
 
-            const headers = ['Ticket #', 'Name', 'Email', 'Tier', 'Price', 'Promo Code', 'Seat', 'Status', 'Purchased', 'Check-in Time']
+            // Per-person answers (e.g. the artist each holder picked), one column
+            // per question, taken from the whole export rather than one page.
+            const exportAnswerColumns = personAnswerColumns(rowsSource)
+            const headers = ['Ticket #', 'Name', 'Email', 'Tier', 'Price', 'Promo Code', 'Seat',
+                ...exportAnswerColumns.map(c => c.label), 'Status', 'Purchased', 'Check-in Time']
             const rows = rowsSource.map(a => [
                 a.ticket_number || a.id,
                 a.user?.display_name || a.guest_info?.name || 'Guest',
@@ -574,6 +598,7 @@ export function AttendeeManager({ eventId, initialAttendees, initialTotal, event
                 a.amount_paid.toString(),
                 a.promo_code?.code || '-',
                 seatLine(a.seat_info) || '-',
+                ...exportAnswerColumns.map(c => personAnswerText(a, c.id) || '-'),
                 a.status,
                 a.created_at ? new Date(a.created_at).toLocaleString() : '-',
                 a.checked_in_at ? new Date(a.checked_in_at).toLocaleString() : '-'
@@ -616,11 +641,13 @@ export function AttendeeManager({ eventId, initialAttendees, initialTotal, event
             // listing one page made the header contradict the table.
             doc.text(`Attendees in this export: ${rowsSource.length}`, 14, 40)
 
-            const tableColumn = ["Ticket #", "Name", "Tier", "Promo", "Status", "Email"]
+            const pdfAnswerColumns = personAnswerColumns(rowsSource)
+            const tableColumn = ["Ticket #", "Name", "Tier", ...pdfAnswerColumns.map(c => c.label), "Promo", "Status", "Email"]
             const tableRows = rowsSource.map(attendee => [
                 attendee.ticket_number || attendee.id.slice(0, 8),
                 attendee.user?.display_name || attendee.guest_info?.name || 'Guest',
                 attendee.tier?.name || 'General',
+                ...pdfAnswerColumns.map(c => personAnswerText(attendee, c.id) || '-'),
                 attendee.promo_code?.code || '-',
                 attendee.status,
                 attendee.user?.email || attendee.guest_info?.email || '-'
@@ -1047,6 +1074,7 @@ export function AttendeeManager({ eventId, initialAttendees, initialTotal, event
                             <TableHead>Dates</TableHead>
                             <TableHead>Ticket Type</TableHead>
                             <TableHead>Seat</TableHead>
+                            {answerColumns.map(c => <TableHead key={c.id}>{c.label}</TableHead>)}
                             <TableHead>Payment</TableHead>
                             <TableHead>Status</TableHead>
                             <TableHead>Check-in</TableHead>
@@ -1056,13 +1084,13 @@ export function AttendeeManager({ eventId, initialAttendees, initialTotal, event
                     <TableBody>
                         {loading ? (
                             <TableRow>
-                                <TableCell colSpan={9} className="h-24 text-center text-muted-foreground animate-pulse">
+                                <TableCell colSpan={9 + answerColumns.length} className="h-24 text-center text-muted-foreground animate-pulse">
                                     Loading attendees...
                                 </TableCell>
                             </TableRow>
                         ) : attendees.length === 0 ? (
                             <TableRow>
-                                <TableCell colSpan={9} className="h-24 text-center">
+                                <TableCell colSpan={9 + answerColumns.length} className="h-24 text-center">
                                     No attendees found.
                                 </TableCell>
                             </TableRow>
@@ -1114,6 +1142,14 @@ export function AttendeeManager({ eventId, initialAttendees, initialTotal, event
                                                 ? <span className="flex items-center gap-1"><Armchair className="h-3.5 w-3.5 text-muted-foreground" />{seatLine(attendee.seat_info)}</span>
                                                 : <span className="text-muted-foreground">—</span>}
                                         </TableCell>
+                                        {answerColumns.map(c => {
+                                            const text = personAnswerText(attendee, c.id)
+                                            return (
+                                                <TableCell key={c.id} className="text-sm">
+                                                    {text ? <span className="font-medium">{text}</span> : <span className="text-muted-foreground">—</span>}
+                                                </TableCell>
+                                            )
+                                        })}
                                         <TableCell>
                                             <div className="flex flex-col gap-1">
                                                 <span className="font-medium text-sm">

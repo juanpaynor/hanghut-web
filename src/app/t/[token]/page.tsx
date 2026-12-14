@@ -2,7 +2,7 @@ import type { Viewport } from 'next'
 import { notFound } from 'next/navigation'
 import { unstable_noStore as noStore } from 'next/cache'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
-import { TicketOrderView, type TicketOrder } from '@/components/tickets/ticket-order-view'
+import { TicketOrderView, type TicketOrder, type GuestDetailsSummary } from '@/components/tickets/ticket-order-view'
 
 // Per-URL ISR: the page is keyed by an unguessable token and its content is
 // effectively immutable (event, seat, QR payload). Cache it so on-sale spikes
@@ -49,5 +49,18 @@ export default async function TicketPage({ params }: { params: Promise<{ token: 
 
     // No templateOverride here — the buyer-facing page always renders the
     // organizer's saved design.
-    return <TicketOrderView order={data as TicketOrder} />
+    // "Fill in later" events: how many of this buyer's guests still owe their
+    // details. get_attendee_details is the same source the /d page and the
+    // organizer's reminder list read. Never allowed to break the ticket page.
+    let guestDetails: GuestDetailsSummary | null = null
+    try {
+        const { data: d } = await supabase.rpc('get_attendee_details', { p_order_token: token, p_sublink_token: null })
+        const bundle = d as { found?: boolean; closed?: boolean; questions?: { answer_later?: boolean }[]; tickets?: { status?: { complete?: boolean } }[] } | null
+        if (bundle?.found && !bundle.closed && (bundle.questions ?? []).some(q => q.answer_later)) {
+            const all = bundle.tickets ?? []
+            guestDetails = { outstanding: all.filter(s => !s.status?.complete).length, total: all.length, url: `/d/${token}` }
+        }
+    } catch { /* the tickets matter more than the banner */ }
+
+    return <TicketOrderView order={data as TicketOrder} guestDetails={guestDetails} />
 }

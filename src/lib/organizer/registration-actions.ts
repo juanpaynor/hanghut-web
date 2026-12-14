@@ -131,6 +131,8 @@ export async function saveRegistrationQuestions(eventId: string, questions: Regi
                 // a link to a private upload, which must never sit on a ticket.
                 show_on_ticket: q.question_type === 'section' || q.question_type === 'file'
                     ? false : !!q.show_on_ticket,
+                // Only meaningful on a per-person question.
+                answer_later: q.question_type === 'section' || !q.per_attendee ? false : !!q.answer_later,
                 // Only ever set by "Collect every attendee's name". A partial
                 // index makes (event_id, system_role) unique, so an event can
                 // never end up with two questions claiming to hold the name.
@@ -280,6 +282,7 @@ export async function getRegistrationQuestions(eventId: string): Promise<Registr
         // migration lands, and an absent flag must read as off, never crash.
         per_attendee: q.per_attendee ?? false,
         show_on_ticket: q.show_on_ticket ?? false,
+        answer_later: q.answer_later ?? false,
         system_role: q.system_role ?? null,
     })) as RegistrationQuestion[]
 }

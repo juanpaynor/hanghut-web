@@ -69,7 +69,15 @@ export interface Attendee {
         discount_type: string | null
         discount_amount: number | null
     } | null
+    /**
+     * This ticket holder's answers to every per-person question (e.g. the
+     * artist they picked). Same "whose answer is on which ticket" rule as the
+     * ticket page. Empty when the event has no per-person questions.
+     */
+    person_answers: PersonAnswer[]
 }
+
+export interface PersonAnswer { question_id: string; label: string; values: string[] }
 
 export type AttendeeFilters = {
     page?: number
@@ -317,9 +325,26 @@ export async function getEventAttendees(eventId: string, filters: AttendeeFilter
             name: t.guest_name || pi.guest_name,
             email: t.guest_email || pi.guest_email,
             phone: pi.guest_phone
-        } : null
+        } : null,
+        person_answers: [],
         }
     })
+
+    // Per-person answers for this page of tickets, in one call. The ids came
+    // from the query above, which ran under the organizer's own permissions, so
+    // the admin client only ever reads tickets they can already see. Never
+    // allowed to fail the list: the attendees matter more than a column.
+    if (attendees.length > 0) {
+        try {
+            const { data: byTicket, error: answersError } = await createAdminClient()
+                .rpc('get_tickets_person_answers', { p_ticket_ids: attendees.map(a => a.id) })
+            if (answersError) throw answersError
+            const map = (byTicket ?? {}) as Record<string, PersonAnswer[]>
+            for (const a of attendees) a.person_answers = Array.isArray(map[a.id]) ? map[a.id] : []
+        } catch (e) {
+            console.error('get_tickets_person_answers failed', e)
+        }
+    }
 
     return { attendees, total: count || 0 }
 }

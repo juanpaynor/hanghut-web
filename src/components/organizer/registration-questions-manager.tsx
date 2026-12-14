@@ -14,7 +14,7 @@ import {
 import { useToast } from '@/hooks/use-toast'
 import { Switch } from '@/components/ui/switch'
 import { saveRegistrationQuestions, uploadQuestionHelpImage } from '@/lib/organizer/registration-actions'
-import { setRegistrationFlowOrder, setRegistrationFormLayout, setAttendeeHeading } from '@/lib/organizer/registration-layout-actions'
+import { setRegistrationFlowOrder, setRegistrationFormLayout, setAttendeeHeading, setGuestDetailsDeadline } from '@/lib/organizer/registration-layout-actions'
 import { cn } from '@/lib/utils'
 
 export type QuestionType =
@@ -62,6 +62,12 @@ export interface RegistrationQuestion {
      * unless the organizer chose that.
      */
     show_on_ticket?: boolean
+    /**
+     * A per-person question the buyer answers only for themselves at checkout.
+     * Every other ticket's holder fills in their own through a link the buyer
+     * sends after paying. Ignored unless per_attendee.
+     */
+    answer_later?: boolean
 }
 
 const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
@@ -109,6 +115,8 @@ interface Props {
     initialFormLayout?: 'stepper' | 'single'
     /** The organizer's heading over the per-person questions at checkout. */
     initialAttendeeHeading?: string | null
+    /** Guest-details links close this many days before the event. null = when the event ends. */
+    initialGuestDetailsDueDays?: number | null
     /** 'ticket_first' lets checkout ask these instead of the event page. */
     initialFlowOrder?: 'questions_first' | 'ticket_first'
     /**
@@ -172,7 +180,7 @@ interface Props {
 }
 
 export function RegistrationQuestionsManager({
-    eventId, initialQuestions, tiers, initialFormLayout, initialAttendeeHeading, initialFlowOrder, canOrderTicketFirst,
+    eventId, initialQuestions, tiers, initialFormLayout, initialAttendeeHeading, initialGuestDetailsDueDays, initialFlowOrder, canOrderTicketFirst,
     orderValue, onOrderChange,
     saveFn, heading, subheading, onChange, hideSave, advanced = true,
     newQuestionDefaults, showFormSettings = true, eventAttendeeFields = [],
@@ -188,6 +196,7 @@ export function RegistrationQuestionsManager({
     const [attendeeHeading, setAttendeeHeadingText] = useState(initialAttendeeHeading ?? '')
     const [savedAttendeeHeading, setSavedAttendeeHeading] = useState(initialAttendeeHeading ?? '')
     const [savingHeading, setSavingHeading] = useState(false)
+    const [dueDays, setDueDays] = useState<number | null>(initialGuestDetailsDueDays ?? null)
     const [savedOrder, setSavedOrder] = useState<'questions_first' | 'ticket_first'>(
         initialFlowOrder ?? 'questions_first'
     )
@@ -423,6 +432,17 @@ export function RegistrationQuestionsManager({
         toast({ title: 'Heading saved' })
     }
 
+    async function changeDueDays(next: number | null) {
+        if (!eventId) return
+        const previous = dueDays
+        setDueDays(next)
+        const res = await setGuestDetailsDeadline(eventId, next)
+        if (res?.error) {
+            setDueDays(previous)
+            toast({ title: 'Could not save the deadline', description: res.error, variant: 'destructive' })
+        }
+    }
+
     async function changeOrder(next: 'questions_first' | 'ticket_first') {
         // Create wizard: hand it up, it travels with the form.
         if (onOrderChange) { onOrderChange(next); return }
@@ -530,6 +550,32 @@ export function RegistrationQuestionsManager({
                             {savingHeading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Save'}
                         </Button>
                     </div>
+                </Card>
+            )}
+
+            {/* Deadline for guests filling in their own details. Only offered once a
+                question lets guests fill it in later. */}
+            {showFormSettings && eventId && questions.some(q => q.per_attendee && q.answer_later) && (
+                <Card className="p-4">
+                    <Label className="text-sm font-medium">Guests must fill in their details by</Label>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                        After this, their links stop accepting changes, so your list is final. Who is still missing
+                        shows under Attendees, where you can remind the buyers.
+                    </p>
+                    <Select
+                        value={dueDays === null ? 'event' : String(dueDays)}
+                        onValueChange={(v) => void changeDueDays(v === 'event' ? null : Number(v))}
+                    >
+                        <SelectTrigger className="mt-3 w-full sm:w-72"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="event">Until the event ends</SelectItem>
+                            <SelectItem value="0">When the event starts</SelectItem>
+                            <SelectItem value="1">1 day before the event</SelectItem>
+                            <SelectItem value="2">2 days before the event</SelectItem>
+                            <SelectItem value="3">3 days before the event</SelectItem>
+                            <SelectItem value="7">1 week before the event</SelectItem>
+                        </SelectContent>
+                    </Select>
                 </Card>
             )}
 
@@ -909,6 +955,22 @@ export function RegistrationQuestionsManager({
                                                     </span>
                                                 </button>
                                             </div>
+                                            {q.per_attendee && (
+                                                <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+                                                    <div>
+                                                        <p className="text-xs font-medium">Let each guest fill this in themselves</p>
+                                                        <p className="mt-1 text-[11px] text-muted-foreground">
+                                                            The buyer answers only for themselves at checkout, then gets a link to send each friend.
+                                                            Leave this off for anything you need before payment, like a waiver or an ID.
+                                                            Tables (one ticket for several people) are always answered at checkout.
+                                                        </p>
+                                                    </div>
+                                                    <Switch
+                                                        checked={!!q.answer_later}
+                                                        onCheckedChange={(checked) => updateQuestion(index, { answer_later: checked })}
+                                                    />
+                                                </div>
+                                            )}
                                         </div>
                                     )}
 

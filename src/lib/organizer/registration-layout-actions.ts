@@ -65,6 +65,41 @@ export async function setAttendeeHeading(
     )
 }
 
+/**
+ * How long guests have to fill in their own details (questions set to "let
+ * each guest fill this in themselves"). Their links close this many days
+ * before the event starts; null keeps them open until the event ends.
+ * Read by attendee_detail_closes_at() in the database, which every guest-
+ * details link, save and reminder goes through.
+ */
+export async function setGuestDetailsDeadline(
+    eventId: string,
+    daysBefore: number | null,
+): Promise<{ success?: boolean; error?: string }> {
+    if (daysBefore !== null && (!Number.isInteger(daysBefore) || daysBefore < 0 || daysBefore > 60)) {
+        return { error: 'Choose between 0 and 60 days, or until the event ends.' }
+    }
+
+    const auth = await authorizeEventSettings(eventId)
+    if ('error' in auth) return { error: auth.error }
+
+    const admin = createAdminClient()
+    const { data, error } = await admin
+        .from('events')
+        .update({ guest_details_due_days: daysBefore })
+        .eq('id', eventId)
+        .select('id')
+        .maybeSingle()
+    if (error) {
+        console.error('setGuestDetailsDeadline failed', error)
+        return { error: 'Could not save the deadline.' }
+    }
+    if (!data) return { error: 'Could not save the deadline — nothing was updated.' }
+
+    revalidatePath(`/organizer/events/${eventId}`)
+    return { success: true }
+}
+
 export type RegistrationFormLayout = 'stepper' | 'single'
 
 /**
