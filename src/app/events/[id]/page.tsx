@@ -1448,6 +1448,11 @@ export default async function PublicEventPage({
                                 onPresaleList={onPresaleList}
                                 presaleListClosed={presaleListClosed}
                                 presaleToken={sp.pt ?? null}
+                                /* If the card lets this buyer in on the device (an
+                                   earlier pre-registration the server could not
+                                   see), it opens the seat map, never a quantity
+                                   checkout that would bounce straight back here. */
+                                seatSlot={<SeatPickerLauncher eventId={event.id} fullWidth maxPerOrder={event.max_seats_per_order ?? undefined} nights={seatNights} />}
                             />
                         ) : (
                             <SeatPickerLauncher eventId={event.id} fullWidth maxPerOrder={event.max_seats_per_order ?? undefined} nights={seatNights} />

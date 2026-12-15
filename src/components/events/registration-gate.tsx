@@ -83,6 +83,15 @@ interface RegistrationGateProps {
     presaleListClosed?: boolean
     /** ?pt= from the on-sale email, stashed so checkout can still send it. */
     presaleToken?: string | null
+    /**
+     * Seated events only: the seat picker. When given, this gate NEVER shows the
+     * quantity selector. Once the presale lets this buyer in (their own earlier
+     * pre-registration on this device counts, which the server cannot see), it
+     * hands over to the seat map. A seated order without seats is refused by
+     * checkout and bounced back to the event page, which is what buyers saw as
+     * "Proceed to Checkout reloads the page" on BeatBridge's presale (15 Dec).
+     */
+    seatSlot?: React.ReactNode
 }
 
 /**
@@ -123,6 +132,7 @@ export function RegistrationGate({
     onPresaleList,
     presaleListClosed,
     presaleToken,
+    seatSlot,
 }: RegistrationGateProps) {
     const activeTiers = (tiers || []).filter((t: any) => isTierOnSale(t))
     // A tiered event with nothing on sale is CLOSED — it must not fall through to
@@ -482,6 +492,9 @@ export function RegistrationGate({
             </div>
         )
     }
+
+    // ── Seated event, buyer let in: the seat map, never a quantity ────────────
+    if (seatSlot) return <>{seatSlot}</>
 
     // ── Registered ────────────────────────────────────────────────────────────
     if (registered) {
