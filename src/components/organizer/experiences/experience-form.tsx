@@ -117,7 +117,7 @@ export function ExperienceForm({ partnerId, experience }: Props) {
                 // jewellery workshops — because the old form asked for raw
                 // decimal latitude and longitude and hosts left them blank.
                 if (!lat || !lng || (Number(lat) === 0 && Number(lng) === 0)) {
-                    return 'Pick the venue from the search results so it has a map pin'
+                    return 'Please select a suggested location or pin the venue on the map.'
                 }
                 return null
             case 'pricing':
@@ -400,7 +400,11 @@ export function ExperienceForm({ partnerId, experience }: Props) {
 
                 <div className="space-y-1.5">
                     <Label>Search for the venue <span className="text-destructive">*</span></Label>
-                    <GooglePlacesAutocomplete onPlaceSelected={handlePlaceSelected} />
+                    <GooglePlacesAutocomplete
+                        onPlaceSelected={handlePlaceSelected}
+                        initialLocation={lat && lng && !(Number(lat) === 0 && Number(lng) === 0)
+                            ? { lat: Number(lat), lng: Number(lng) } : null}
+                    />
                 </div>
 
                 {locationName ? (

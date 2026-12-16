@@ -430,6 +430,16 @@ export function EventForm({
         }))
     }
 
+    // Typing in the address box. The text IS the address the organizer means
+    // (any language, any country), so keep it. But the old coordinates no
+    // longer describe it, so drop them: the form then asks them to pick a
+    // suggestion or pin it, rather than saving text that points somewhere else.
+    // Before this, typed text never reached formData at all, which is why a
+    // full Taiwan address on screen still said "Address is required".
+    const handleAddressTyped = (text: string) => {
+        setFormData(prev => ({ ...prev, address: text, city: '', latitude: null, longitude: null }))
+    }
+
     const [coverDragActive, setCoverDragActive] = useState(false)
 
     const setCoverFile = (file: File | undefined | null) => {
@@ -528,11 +538,10 @@ export function EventForm({
             if (!formData.venue_name) {
                 newErrors.venue_name = 'Venue name is required'
             }
-            if (!formData.address) {
-                newErrors.address = 'Address is required'
-            }
-            if (!formData.latitude || !formData.longitude) {
-                newErrors.location = 'Please select a location from the autocomplete'
+            if (!formData.address?.trim()) {
+                newErrors.address = 'Search for the venue address, or pin it on the map'
+            } else if (formData.latitude == null || formData.longitude == null) {
+                newErrors.location = 'Please select a suggested location or pin the venue on the map.'
             }
         }
         if (!formData.start_datetime) {
@@ -615,8 +624,8 @@ export function EventForm({
             }
             if (!formData.is_online) {
                 if (!formData.venue_name) e.venue_name = 'Venue name is required'
-                if (!formData.address) e.address = 'Address is required'
-                if (!formData.latitude || !formData.longitude) e.location = 'Pick a location from the suggestions'
+                if (!formData.address?.trim()) e.address = 'Search for the venue address, or pin it on the map'
+                else if (formData.latitude == null || formData.longitude == null) e.location = 'Please select a suggested location or pin the venue on the map.'
             }
             if (!formData.start_datetime) e.start_datetime = 'Start date and time is required'
             else if (new Date(formData.start_datetime) <= new Date() && !isEditing) e.start_datetime = 'Event must be in the future'
@@ -1257,17 +1266,14 @@ export function EventForm({
 
                         <GooglePlacesAutocomplete
                             onPlaceSelected={handlePlaceSelected}
+                            onManualInput={handleAddressTyped}
+                            initialQuery={initialData?.address || ''}
+                            initialLocation={initialData?.latitude != null && initialData?.longitude != null
+                                ? { lat: Number(initialData.latitude), lng: Number(initialData.longitude) } : null}
                             error={errors.address || errors.location}
                         />
 
-                        {/* Show currently selected address if editing and not yet changed via autocomplete */}
-                        {isEditing && formData.address && (
-                            <div className="text-sm text-muted-foreground">
-                                Current: {formData.address}
-                            </div>
-                        )}
-
-                        {formData.latitude && formData.longitude && (
+                        {formData.latitude != null && formData.longitude != null && (
                             <div className="text-sm text-muted-foreground">
                                 📍 Location: {formData.latitude.toFixed(6)}, {formData.longitude.toFixed(6)}
                             </div>
