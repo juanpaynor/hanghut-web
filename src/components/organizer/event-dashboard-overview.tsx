@@ -111,6 +111,11 @@ export function EventDashboardOverview({ event, stats }: DashboardOverviewProps)
                                     <> ({((stats.earnings.fees / stats.earnings.gross) * 100).toFixed(1)}%)</>
                                 )}
                             </p>
+                            {stats.earnings.held > 0 && (
+                                <p className="text-xs text-amber-600 mt-1">
+                                    Includes ₱{stats.earnings.held.toLocaleString()} on hold, awaiting settlement
+                                </p>
+                            )}
                             {stats.earnings.cash > 0 && (
                                 <p className="text-xs text-muted-foreground mt-1">
                                     Includes ₱{stats.earnings.cash.toLocaleString()} taken at the door, which you already hold

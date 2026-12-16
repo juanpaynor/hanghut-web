@@ -52,9 +52,11 @@ export interface EventEarnings {
   refunded: number
   /** Portion of `net` estimated because an order had no transactions row. */
   estimated: number
+  /** Part of `net` HangHut is holding back (awaiting settlement), not a fee. */
+  held: number
 }
 
-const ZERO: EventEarnings = { gross: 0, net: 0, fees: 0, cash: 0, refunded: 0, estimated: 0 }
+const ZERO: EventEarnings = { gross: 0, net: 0, fees: 0, cash: 0, refunded: 0, estimated: 0, held: 0 }
 
 /** Methods that are collected in person, so no gateway ever sees them. */
 const OFFLINE_METHODS = new Set(['CASH', 'FREE', 'COMP'])
@@ -70,7 +72,7 @@ export async function getEventEarnings(eventId: string): Promise<EventEarnings> 
       .in('status', ['completed', 'refunded']),
     supabase
       .from('transactions')
-      .select('purchase_intent_id, organizer_payout')
+      .select('purchase_intent_id, organizer_payout, gross_amount, fee_basis')
       .eq('event_id', eventId)
       .in('status', ['completed', 'refunded']),
   ])
@@ -87,7 +89,24 @@ export async function getEventEarnings(eventId: string): Promise<EventEarnings> 
     payoutByIntent.set(key, (payoutByIntent.get(key) ?? 0) + Number(t.organizer_payout ?? 0))
   }
 
-  let gross = 0, net = 0, cash = 0, refunded = 0, estimated = 0
+  let gross = 0, net = 0, cash = 0, refunded = 0, estimated = 0, held = 0
+
+  // ── Manual balance holds ─────────────────────────────────────────────────
+  // A hold is a net-zero PAIR: −X on a real completed order, +X on a
+  // synthetic 'expired' intent that never settles (so the wallet shows X as
+  // awaiting settlement). The loop below only walks completed/refunded
+  // intents, so it saw the −X and never the +X, and the event page reported
+  // the held money as FEES (Pencilbox: ₱431,322 shown as fees, 14 Dec 2026).
+  // Count the +X leg back in and report it as `held` instead.
+  const intentIds = new Set(intents.map(pi => pi.id))
+  for (const t of txnRes.data ?? []) {
+    const key = t.purchase_intent_id as string | null
+    if (!key || intentIds.has(key)) continue
+    if (t.fee_basis === 'refund' && Number(t.gross_amount ?? 0) === 0 && Number(t.organizer_payout ?? 0) > 0) {
+      net += Number(t.organizer_payout)
+      held += Number(t.organizer_payout)
+    }
+  }
 
   for (const pi of intents) {
     const total = Number(pi.total_amount ?? 0)
@@ -124,5 +143,6 @@ export async function getEventEarnings(eventId: string): Promise<EventEarnings> 
     cash: Math.round(cash),
     refunded: Math.round(refunded),
     estimated: Math.round(estimated),
+    held: Math.round(held),
   }
 }
