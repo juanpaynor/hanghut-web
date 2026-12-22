@@ -20,9 +20,11 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
+import { Input } from '@/components/ui/input'
 import { useToast } from '@/hooks/use-toast'
 import { banUser, resetPassword, deleteAccount, type BanAction } from '@/lib/admin/actions'
-import { Ban, ShieldAlert, ShieldCheck, KeyRound, Trash2, AlertTriangle } from 'lucide-react'
+import { adminChangeUserEmail } from '@/lib/admin/user-email-actions'
+import { Ban, ShieldAlert, ShieldCheck, KeyRound, Trash2, AlertTriangle, Mail } from 'lucide-react'
 
 interface UserActionsProps {
     userId: string
@@ -50,6 +52,44 @@ export function UserActions({ userId, userEmail, currentStatus, adminId }: UserA
     const [hardDelete, setHardDelete] = useState(false)
     const [deleteReason, setDeleteReason] = useState('')
     const [deleteLoading, setDeleteLoading] = useState(false)
+
+    // Change Email Dialog State
+    const [emailDialogOpen, setEmailDialogOpen] = useState(false)
+    const [newEmail, setNewEmail] = useState('')
+    const [emailReason, setEmailReason] = useState('')
+    const [emailLoading, setEmailLoading] = useState(false)
+
+    const handleChangeEmail = async () => {
+        if (!newEmail.trim() || !emailReason.trim()) {
+            toast({
+                title: 'Missing info',
+                description: 'Type the new email and a reason',
+                variant: 'destructive',
+            })
+            return
+        }
+
+        setEmailLoading(true)
+        const result = await adminChangeUserEmail(userId, newEmail, emailReason)
+        setEmailLoading(false)
+
+        if (result.success) {
+            toast({
+                title: 'Email changed',
+                description: `They now log in with ${result.email}`,
+            })
+            setEmailDialogOpen(false)
+            setNewEmail('')
+            setEmailReason('')
+            router.refresh()
+        } else {
+            toast({
+                title: 'Could not change email',
+                description: result.error,
+                variant: 'destructive',
+            })
+        }
+    }
 
     const handleBanUser = async () => {
         if (!banReason.trim()) {
@@ -177,6 +217,17 @@ export function UserActions({ userId, userEmail, currentStatus, adminId }: UserA
                     Reset Password
                 </Button>
 
+                {/* Change Email Button */}
+                <Button
+                    onClick={() => setEmailDialogOpen(true)}
+                    variant="outline"
+                    className="border-purple-600 text-purple-400 hover:bg-purple-600 hover:text-white"
+                    disabled={currentStatus === 'deleted'}
+                >
+                    <Mail className="h-4 w-4 mr-2" />
+                    Change Email
+                </Button>
+
                 {/* Delete Account Button */}
                 <Button
                     onClick={() => setDeleteDialogOpen(true)}
@@ -256,6 +307,57 @@ export function UserActions({ userId, userEmail, currentStatus, adminId }: UserA
                         </Button>
                         <Button onClick={handleResetPassword} disabled={resetLoading}>
                             {resetLoading ? 'Sending...' : 'Send Reset Email'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Change Email Dialog */}
+            <Dialog open={emailDialogOpen} onOpenChange={setEmailDialogOpen}>
+                <DialogContent className="bg-slate-800 border-slate-700 text-white">
+                    <DialogHeader>
+                        <DialogTitle>Change Login Email</DialogTitle>
+                        <DialogDescription className="text-slate-400">
+                            Current email: <strong>{userEmail || '(none)'}</strong>
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="space-y-4 py-4">
+                        <div className="space-y-2">
+                            <Label>New email *</Label>
+                            <Input
+                                type="email"
+                                value={newEmail}
+                                onChange={(e) => setNewEmail(e.target.value)}
+                                placeholder="name@example.com"
+                                className="bg-slate-900 border-slate-700 text-white"
+                                autoComplete="off"
+                            />
+                        </div>
+
+                        <div className="space-y-2">
+                            <Label>Reason *</Label>
+                            <Textarea
+                                value={emailReason}
+                                onChange={(e) => setEmailReason(e.target.value)}
+                                placeholder="E.g., User lost access to old email, verified by support ticket #123"
+                                className="bg-slate-900 border-slate-700 text-white min-h-[80px]"
+                            />
+                        </div>
+
+                        <p className="text-xs text-slate-400">
+                            Changes right away, no confirmation email. Their password stays the same.
+                            Old guest orders bought under the old email do not move over.
+                            Only change this if you are sure the person asking really owns the account.
+                        </p>
+                    </div>
+
+                    <DialogFooter>
+                        <Button variant="ghost" onClick={() => setEmailDialogOpen(false)}>
+                            Cancel
+                        </Button>
+                        <Button onClick={handleChangeEmail} disabled={emailLoading}>
+                            {emailLoading ? 'Saving...' : 'Change Email'}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

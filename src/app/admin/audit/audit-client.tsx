@@ -25,6 +25,7 @@ interface AdminAction {
     id: string
     action_type: string
     reason: string
+    metadata?: { old_email?: string | null; new_email?: string } | null
     created_at: string
     admin: {
         id: string
@@ -82,13 +83,14 @@ export function AuditClient({
             activate: 'bg-green-500/10 text-green-500',
             reset_password: 'bg-blue-500/10 text-blue-500',
             delete: 'bg-gray-500/10 text-gray-500',
+            change_email: 'bg-purple-500/10 text-purple-500',
         }
 
         const style = styles[type as keyof typeof styles] || styles.ban
 
         return (
             <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium uppercase ${style}`}>
-                {type.replace('_', ' ')}
+                {type.replaceAll('_', ' ')}
             </span>
         )
     }
@@ -108,6 +110,7 @@ export function AuditClient({
                         <SelectItem value="activate">Activate</SelectItem>
                         <SelectItem value="reset_password">Reset Password</SelectItem>
                         <SelectItem value="delete">Delete Account</SelectItem>
+                        <SelectItem value="change_email">Change Email</SelectItem>
                     </SelectContent>
                 </Select>
                 <div className="ml-auto text-sm text-muted-foreground">
@@ -159,6 +162,11 @@ export function AuditClient({
                                     </TableCell>
                                     <TableCell className="text-muted-foreground text-sm max-w-md truncate">
                                         {action.reason}
+                                        {action.action_type === 'change_email' && action.metadata?.new_email && (
+                                            <span className="block text-xs">
+                                                {action.metadata.old_email ?? '(none)'} → {action.metadata.new_email}
+                                            </span>
+                                        )}
                                     </TableCell>
                                 </TableRow>
                             ))
