@@ -19,7 +19,8 @@ import { StorefrontCustomizationForm } from '@/components/organizer/storefront-c
 import { SeatMapTab } from '@/components/organizer/seat-map-tab'
 import { AnalyticsTabLazy } from '@/components/organizer/analytics-tab-lazy'
 import { EventShareTab } from '@/components/organizer/event-share-tab'
-import { FileText, Ticket, Users, LayoutDashboard, Palette, Armchair, ExternalLink, ClipboardList, UserCheck, Mail, BarChart2, Share2 } from 'lucide-react'
+import { EventFeedbackTab } from '@/components/organizer/event-feedback-tab'
+import { FileText, Ticket, Users, LayoutDashboard, Palette, Armchair, ExternalLink, ClipboardList, UserCheck, Mail, BarChart2, Share2, Star } from 'lucide-react'
 import { EventInvitesManager } from '@/components/organizer/event-invites-manager'
 import { Attendee } from '@/lib/organizer/attendee-actions'
 import { PromoCode } from '@/lib/organizer/promo-actions'
@@ -126,6 +127,8 @@ export function EventDashboardTabs({
         ...(showRegistrations ? ['registrations'] : []),
         ...(event.invite_only ? ['invites'] : []),
         ...(usesSeatMap ? ['seatmap'] : []),
+        // External events sell elsewhere, so there is nobody of ours to ask.
+        ...(!event.is_external ? ['feedback'] : []),
     ])
     const requested = searchParams.get('tab')
     const [activeTab, setActiveTab] = useState(
@@ -188,6 +191,12 @@ export function EventDashboardTabs({
                     <TabsTrigger value="seatmap" className="flex items-center gap-2">
                         <Armchair className="h-4 w-4" />
                         Seat Map
+                    </TabsTrigger>
+                )}
+                {!event.is_external && (
+                    <TabsTrigger value="feedback" className="flex items-center gap-2">
+                        <Star className="h-4 w-4" />
+                        Feedback
                     </TabsTrigger>
                 )}
             </TabsList>
@@ -332,6 +341,13 @@ export function EventDashboardTabs({
                     eventStatus={event.status}
                 />
             </TabsContent>
+
+            {!event.is_external && (
+                <TabsContent value="feedback" className="mt-6 animate-in fade-in-50 duration-300">
+                    {/* Mounted only when opened, so it fetches nothing until then. */}
+                    {activeTab === 'feedback' && <EventFeedbackTab eventId={event.id} eventTitle={event.title} />}
+                </TabsContent>
+            )}
 
             <TabsContent value="questions" className="mt-6 animate-in fade-in-50 duration-300">
                 <RegistrationQuestionsManager

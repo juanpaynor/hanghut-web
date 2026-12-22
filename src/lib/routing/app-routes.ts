@@ -48,7 +48,7 @@ export const APP_ROUTE_PREFIXES = [
     // Buyer path
     '/events', '/checkout', '/experiences', '/embed',
     // Tokenized links we email or print
-    '/t', '/x', '/d', '/m', '/s', '/r', '/verify',
+    '/t', '/x', '/d', '/m', '/s', '/r', '/verify', '/feedback',
     // Post-checkout landings
     '/merch', '/subscriptions',
     // Staff tools

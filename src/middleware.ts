@@ -175,7 +175,7 @@ export async function middleware(request: NextRequest) {
     // domain -- unlisted, it was rewritten to /<slug>/unsubscribe and 404'd, so
     // the moment a campaign goes out from a partner domain its unsubscribe link
     // is dead. Listing it here also drops a session round trip it never reads.
-    const publicPrefixes = ['/events', '/terms', '/privacy', '/how-it-works', '/embed', '/checkout', '/t', '/x', '/docs', '/unsubscribe']
+    const publicPrefixes = ['/events', '/terms', '/privacy', '/how-it-works', '/embed', '/checkout', '/t', '/x', '/docs', '/unsubscribe', '/feedback/']
     if (publicPrefixes.some(p => url.pathname.startsWith(p))) {
         return NextResponse.next()
     }
