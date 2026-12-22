@@ -184,12 +184,12 @@ export function InlineTierList({
                                     tLocked && 'grayscale',
                                     selected ? 'border-primary bg-primary/5' : 'border-border',
                                     tier.highlight && !selected && 'ring-1 ring-primary/30',
-                                    asList && 'flex items-center justify-between gap-4'
+                                    asList && 'flex flex-wrap items-center justify-between gap-x-4 gap-y-2 sm:flex-nowrap'
                                 )}
                             >
                                 {/* Featured / badge ribbon */}
                                 {(tier.highlight || tier.badge_label) && (
-                                    <div className={cn('mb-2 flex items-center gap-2', asList && 'mb-0 order-2')}>
+                                    <div className={cn('mb-2 flex items-center gap-2', asList && 'mb-0 order-first basis-full sm:order-2 sm:basis-auto sm:shrink-0')}>
                                         {tier.highlight && (
                                             <Badge className="gap-1 text-[10px] h-5" style={accent ? { backgroundColor: accent } : undefined}>
                                                 <Star className="h-3 w-3" /> {tier.badge_label || 'Featured'}
@@ -209,14 +209,14 @@ export function InlineTierList({
                                     <img src={tier.image_url} alt="" className="mb-3 h-32 w-full rounded-lg object-cover" />
                                 )}
 
-                                <div className={cn(asList && 'flex-1 order-1')}>
+                                <div className={cn(asList && 'flex-1 min-w-0 order-1')}>
                                     <div className="flex items-center gap-2">
                                         {tier.image_url && asList && (
                                             // eslint-disable-next-line @next/next/no-img-element
                                             <img src={tier.image_url} alt="" className="h-9 w-9 rounded-md object-cover shrink-0" />
                                         )}
                                         {accent && <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: accent }} />}
-                                        <span className="font-bold">{tier.name}</span>
+                                        <span className="min-w-0 font-bold break-words">{tier.name}</span>
                                         {tSoldOut && <Badge variant="destructive" className="text-[10px] h-5">Sold Out</Badge>}
                                         {tLocked && !tSoldOut && (
                                             <Badge variant="secondary" className="gap-1 text-[10px] h-5">
