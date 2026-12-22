@@ -1605,13 +1605,16 @@ export default async function PublicEventPage({
         return (
             <div className="py-8">
                 <h2 data-hh-section-title className="text-2xl font-bold mb-6">Sponsors & Partners</h2>
-                <div className="flex flex-wrap items-center gap-x-8 gap-y-6">
+                {/* Logos were h-10/12 (40–48px) at 70% opacity and read as
+                    specks on the page; organizers asked for them bigger.
+                    Full opacity too: sponsors paid to be seen. */}
+                <div className="flex flex-wrap items-center gap-x-10 gap-y-8">
                     {sponsors.map((s, i) => {
                         const inner = s.logo_url ? (
                             // eslint-disable-next-line @next/next/no-img-element
-                            <img src={s.logo_url} alt={s.name} title={s.name} className="h-10 md:h-12 w-auto max-w-[140px] object-contain opacity-70 hover:opacity-100 transition-opacity" />
+                            <img src={s.logo_url} alt={s.name} title={s.name} className="h-16 md:h-24 w-auto max-w-[200px] md:max-w-[260px] object-contain transition-transform hover:scale-105" />
                         ) : (
-                            <span className="font-bold text-lg text-muted-foreground hover:text-foreground transition-colors">{s.name}</span>
+                            <span className="font-bold text-xl md:text-2xl text-muted-foreground hover:text-foreground transition-colors">{s.name}</span>
                         )
                         return s.url ? (
                             <a key={i} href={s.url} target="_blank" rel="noopener noreferrer">{inner}</a>
