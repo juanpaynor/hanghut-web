@@ -495,13 +495,14 @@ export default async function OrganizerPayoutsPage({ searchParams }: PageProps) 
                     <TabsTrigger value="statements" className="flex items-center gap-2">
                         <ReceiptText className="w-4 h-4" /> Statements
                     </TabsTrigger>
-                    <TabsTrigger value="settings" className="flex items-center gap-2">
+                    <TabsTrigger value="settings" className="flex items-center gap-2" data-tour="payouts-bank-tab">
                         <Settings className="w-4 h-4" /> Bank Settings
                     </TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="overview" className="space-y-6">
                     {/* Hero Wallet Section */}
+                    <div data-tour="payouts-wallet">
                     <WalletCard
                         xenditAccountId={walletInfo.xenditAccountId}
                         receivable={walletInfo.receivable}
@@ -512,6 +513,7 @@ export default async function OrganizerPayoutsPage({ searchParams }: PageProps) 
                         ledgerBalance={stats.availableBalance}
                         balanceUnavailable={walletInfo.balanceUnavailable}
                     />
+                    </div>
 
                     {/* Secondary Stats Row */}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -595,12 +597,14 @@ export default async function OrganizerPayoutsPage({ searchParams }: PageProps) 
                     )}
 
                     {/* Request Payout */}
+                    <div data-tour="payouts-request">
                     <RequestPayoutCard
                         balance={walletInfo.useMainWallet ? stats.availableBalance : walletInfo.xenditAvailableBalance}
                         partnerId={partnerId}
                         hasBank={bankAccounts.some((b: any) => b.is_primary)}
                         useMainWallet={walletInfo.useMainWallet}
                     />
+                    </div>
 
                     {/* Withdrawal History */}
                     <Card className="p-6">
@@ -658,7 +662,7 @@ export default async function OrganizerPayoutsPage({ searchParams }: PageProps) 
                     <StatementsPanel />
                 </TabsContent>
 
-                <TabsContent value="settings" className="space-y-6">
+                <TabsContent value="settings" className="space-y-6" data-tour="payouts-bank-form">
                     <FeeSettingsCard
                         passFixed={feeConfig.passFixed}
                         passPercentage={feeConfig.passPercentage}

@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button'
 import { Briefcase } from 'lucide-react'
 import { getAuthUser, getPartner, getUserRole } from '@/lib/auth/cached'
 import type { UserRole } from '@/lib/auth/cached'
-import { OrganizerSidebar } from '@/components/organizer/organizer-sidebar'
+import { OrganizerSidebar, OrganizerMobileNav } from '@/components/organizer/organizer-sidebar'
+import { GuideProvider } from '@/components/organizer/guide/guide-provider'
 import { SupportWidget } from '@/components/support/support-widget'
 import { OrganizerThemeProvider, ORGANIZER_THEME_SCRIPT } from '@/components/organizer/organizer-theme'
 import { storefrontUrl } from '@/lib/events/urls'
@@ -90,30 +91,39 @@ export default async function OrganizerLayout({
 
     const capabilities: string[] = pf.capabilities ?? ['organizer']
 
+    const navProps = {
+        role,
+        isVerified,
+        businessName: partner.business_name,
+        partnerSlug: partner.slug ?? null,
+        storefrontUrl: storefrontLink,
+        capabilities,
+        subscriptionsEnabled: pf.subscriptions_enabled === true,
+        merchEnabled: pf.merch_enabled === true,
+    }
+
+    // Everyone sees the welcome tour once, existing organizers included. The
+    // flag lives on the auth user so it follows them across devices; see
+    // guide-provider.tsx for why there is no table behind it.
+    const tourSeen = Boolean(user.user_metadata?.organizer_tour_seen_at)
+
     return (
         <OrganizerThemeProvider>
             {/* Applies the stored theme before this subtree paints. Inlined here
                 rather than in the root layout so it only ever runs for the
                 dashboard -- the public site is light-only. */}
             <script dangerouslySetInnerHTML={{ __html: ORGANIZER_THEME_SCRIPT }} />
+        <GuideProvider userId={user.id} businessName={partner.business_name} tourSeen={tourSeen}>
         <div className="min-h-screen bg-background flex">
             {/* Sidebar */}
-            <OrganizerSidebar
-                role={role}
-                isVerified={isVerified}
-                businessName={partner.business_name}
-                partnerSlug={partner.slug ?? null}
-                storefrontUrl={storefrontLink}
-                capabilities={capabilities}
-                subscriptionsEnabled={pf.subscriptions_enabled === true}
-                merchEnabled={pf.merch_enabled === true}
-            />
+            <OrganizerSidebar {...navProps} />
 
             {/* Main content — offset by sidebar width on md+ */}
             <div className="flex-1 min-w-0 md:ml-56">
                 {/* Mobile top bar */}
-                <header className="md:hidden flex items-center justify-between px-4 py-3 border-b bg-card sticky top-0 z-30">
-                    <Link href="/organizer">
+                <header className="md:hidden flex items-center justify-between gap-3 px-4 py-3 border-b bg-card sticky top-0 z-30">
+                    <OrganizerMobileNav {...navProps} />
+                    <Link href="/organizer" className="mr-auto">
                         <div className="bg-primary px-3 py-1.5 rounded transform -rotate-1">
                             <span className="font-headline font-bold text-sm text-primary-foreground">HANGHUT</span>
                         </div>
@@ -130,8 +140,9 @@ export default async function OrganizerLayout({
                 point: the moment an organizer needs help is the moment they are
                 already stuck on a specific screen, not a moment later on a
                 contact page they have to go find. */}
-            <SupportWidget />
+            <SupportWidget role={role} />
         </div>
+        </GuideProvider>
         </OrganizerThemeProvider>
     )
 }

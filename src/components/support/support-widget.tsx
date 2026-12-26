@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
-import { Headset, X, ArrowLeft, Send, Paperclip, Loader2, Trash2, Volume2, VolumeX } from 'lucide-react'
+import { CircleHelp, X, ArrowLeft, Send, Paperclip, Loader2, Trash2, Volume2, VolumeX, Search, ChevronRight, ChevronDown, Compass, MessageCircle } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -22,6 +22,8 @@ import {
     type SupportMessage,
 } from '@/lib/support/actions'
 import { playSupportChime, isSoundEnabled, setSoundEnabled } from '@/lib/support/notification-sound'
+import { useGuide, SUPPORT_OPEN_EVENT } from '@/components/organizer/guide/guide-provider'
+import { guidesFor, QUICK_ANSWERS, type Role } from '@/components/organizer/guide/guides'
 
 /**
  * The organizer's support bubble.
@@ -62,11 +64,22 @@ function timeAgo(iso: string): string {
     return new Date(iso).toLocaleDateString()
 }
 
-type View = { name: 'list' } | { name: 'new' } | { name: 'thread'; id: string; reference: string }
+type View = { name: 'home' } | { name: 'list' } | { name: 'new' } | { name: 'thread'; id: string; reference: string }
 
-export function SupportWidget({ currentPath }: { currentPath?: string }) {
+/**
+ * Help, with support inside it.
+ *
+ * The bubble used to open straight into the support inbox. It now opens on a
+ * Help home (guides, quick answers, replay the tour) with messaging one tap
+ * away, because most "I'm stuck" moments are answered faster by a guide than
+ * by a reply that comes tomorrow. The one exception: if support has replied
+ * and it is unread, the bubble opens on the conversations, since that reply is
+ * the reason they clicked.
+ */
+export function SupportWidget({ currentPath, role = 'owner' }: { currentPath?: string; role?: Role }) {
     const [open, setOpen] = useState(false)
-    const [view, setView] = useState<View>({ name: 'list' })
+    const [view, setView] = useState<View>({ name: 'home' })
+    const guide = useGuide()
     const [threads, setThreads] = useState<SupportThread[]>([])
     const [unread, setUnread] = useState(0)
     const [loading, setLoading] = useState(false)
@@ -115,6 +128,25 @@ export function SupportWidget({ currentPath }: { currentPath?: string }) {
         if (open && view.name === 'list') void refreshThreads()
     }, [open, view.name, refreshThreads])
 
+    // "I'm stuck" in a guide bubble opens us straight on a new message.
+    useEffect(() => {
+        const onOpen = (e: Event) => {
+            const want = (e as CustomEvent<{ view?: string }>).detail?.view
+            setView(want === 'new' ? { name: 'new' } : { name: 'list' })
+            setOpen(true)
+        }
+        window.addEventListener(SUPPORT_OPEN_EVENT, onOpen)
+        return () => window.removeEventListener(SUPPORT_OPEN_EVENT, onOpen)
+    }, [])
+
+    const openPanel = () => {
+        setView(unread > 0 ? { name: 'list' } : { name: 'home' })
+        setOpen(true)
+    }
+
+    const backTarget: View | null =
+        view.name === 'home' ? null : view.name === 'list' ? { name: 'home' } : { name: 'list' }
+
     // Subscribe to every thread this organizer has, at the TOP level.
     //
     // The subscription used to live only inside an open Thread, which meant the
@@ -139,8 +171,9 @@ export function SupportWidget({ currentPath }: { currentPath?: string }) {
                     <motion.button
                         key="support-launcher"
                         type="button"
-                        onClick={() => setOpen(true)}
-                        aria-label={unread > 0 ? `Support — ${unread} unread` : 'Support'}
+                        onClick={openPanel}
+                        data-tour="help-button"
+                        aria-label={unread > 0 ? `Help — ${unread} unread ${unread === 1 ? 'reply' : 'replies'}` : 'Help'}
                         initial={reduce ? false : { scale: 0.6, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
                         // Leaves quickly and shrinks toward the panel that is
@@ -150,7 +183,7 @@ export function SupportWidget({ currentPath }: { currentPath?: string }) {
                         transition={{ type: 'spring', stiffness: 460, damping: 26, mass: 0.7 }}
                         whileHover={reduce ? undefined : { scale: 1.06 }}
                         whileTap={reduce ? undefined : { scale: 0.94 }}
-                        className="fixed bottom-6 right-6 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                        className="fixed bottom-6 right-6 z-40 flex h-12 items-center justify-center gap-2 rounded-full bg-primary pl-4 pr-5 text-sm font-semibold text-primary-foreground shadow-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                     >
                         {/* Attention halo, only while something is waiting. It
                             sits behind the button face and never intercepts
@@ -165,7 +198,8 @@ export function SupportWidget({ currentPath }: { currentPath?: string }) {
                             />
                         )}
 
-                        <Headset className="relative h-6 w-6" />
+                        <CircleHelp className="relative h-5 w-5" />
+                        <span className="relative">Help</span>
 
                         <AnimatePresence>
                             {unread > 0 && (
@@ -202,10 +236,10 @@ export function SupportWidget({ currentPath }: { currentPath?: string }) {
                     style={{ transformOrigin: 'bottom right' }}
                     className="fixed bottom-6 right-6 z-40 flex h-[min(34rem,calc(100vh-6rem))] w-[min(24rem,calc(100vw-3rem))] flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl">
                     <header className="flex items-center gap-2 border-b px-4 py-3">
-                        {view.name !== 'list' && (
+                        {backTarget && (
                             <button
                                 type="button"
-                                onClick={() => setView({ name: 'list' })}
+                                onClick={() => setView(backTarget)}
                                 aria-label="Back"
                                 className="-ml-1 rounded p-1 text-muted-foreground hover:text-foreground"
                             >
@@ -214,14 +248,23 @@ export function SupportWidget({ currentPath }: { currentPath?: string }) {
                         )}
                         <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-semibold">
-                                {view.name === 'thread' ? view.reference : 'Support'}
+                                {view.name === 'thread'
+                                    ? view.reference
+                                    : view.name === 'home'
+                                        ? 'Help'
+                                        : view.name === 'new'
+                                            ? 'Message support'
+                                            : 'Your conversations'}
                             </p>
                             <p className="truncate text-xs text-muted-foreground">
-                                {view.name === 'thread'
-                                    ? 'We reply by email too'
-                                    : 'We usually reply within a day'}
+                                {view.name === 'home'
+                                    ? 'Guides, answers, and a way to reach us'
+                                    : view.name === 'thread'
+                                        ? 'We reply by email too'
+                                        : 'We usually reply within a day'}
                             </p>
                         </div>
+                        {view.name !== 'home' && (
                         <button
                             type="button"
                             onClick={() => {
@@ -239,15 +282,35 @@ export function SupportWidget({ currentPath }: { currentPath?: string }) {
                         >
                             {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
                         </button>
+                        )}
                         <button
                             type="button"
                             onClick={() => setOpen(false)}
-                            aria-label="Close support"
+                            aria-label="Close help"
                             className="rounded p-1 text-muted-foreground hover:text-foreground"
                         >
                             <X className="h-4 w-4" />
                         </button>
                     </header>
+
+                    {view.name === 'home' && (
+                        <HelpHome
+                            role={role}
+                            unread={unread}
+                            canGuide={guide !== null}
+                            onGuide={(id) => {
+                                setOpen(false)
+                                // After the panel has left, so the first
+                                // spotlight is not measured under it.
+                                setTimeout(() => guide?.startGuide(id), 200)
+                            }}
+                            onTour={() => {
+                                setOpen(false)
+                                setTimeout(() => guide?.startTour(), 250)
+                            }}
+                            onMessages={() => setView(threads.length > 0 ? { name: 'list' } : { name: 'new' })}
+                        />
+                    )}
 
                     {view.name === 'list' && (
                         <ThreadList
@@ -276,6 +339,137 @@ export function SupportWidget({ currentPath }: { currentPath?: string }) {
                 </motion.div>
                 )}
             </AnimatePresence>
+        </>
+    )
+}
+
+function HelpHome({
+    role,
+    unread,
+    canGuide,
+    onGuide,
+    onTour,
+    onMessages,
+}: {
+    role: Role
+    unread: number
+    canGuide: boolean
+    onGuide: (id: string) => void
+    onTour: () => void
+    onMessages: () => void
+}) {
+    const [q, setQ] = useState('')
+    const [openAnswer, setOpenAnswer] = useState<number | null>(null)
+
+    const query = q.trim().toLowerCase()
+    const guides = guidesFor(role).filter(
+        (g) => !query || `${g.title} ${g.blurb}`.toLowerCase().includes(query),
+    )
+    const answers = QUICK_ANSWERS.map((a, i) => ({ ...a, i })).filter(
+        (a) => !query || `${a.q} ${a.a} ${a.keywords ?? ''}`.toLowerCase().includes(query),
+    )
+    const nothing = query && guides.length === 0 && answers.length === 0
+
+    return (
+        <>
+            <div className="flex-1 overflow-y-auto">
+                <div className="px-4 pb-2 pt-3">
+                    <p className="mb-2 font-headline text-base font-semibold">What do you want to do?</p>
+                    <label className="relative block">
+                        <span className="sr-only">Search help</span>
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                        <input
+                            type="search"
+                            value={q}
+                            onChange={(e) => setQ(e.target.value)}
+                            placeholder="Try “payouts” or “fees”"
+                            className="h-9 w-full rounded-lg border bg-background pl-9 pr-3 text-sm outline-hidden placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-primary/40"
+                        />
+                    </label>
+                </div>
+
+                {canGuide && guides.length > 0 && (
+                    <section className="px-2 py-2">
+                        <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            Walk me through it
+                        </p>
+                        <ul>
+                            {guides.map((g) => (
+                                <li key={g.id}>
+                                    <button
+                                        type="button"
+                                        onClick={() => onGuide(g.id)}
+                                        className="group flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-muted/70"
+                                    >
+                                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                                            <Compass className="h-4 w-4" />
+                                        </span>
+                                        <span className="min-w-0 flex-1">
+                                            <span className="block truncate text-sm font-medium">{g.title}</span>
+                                            <span className="block truncate text-xs text-muted-foreground">{g.blurb}</span>
+                                        </span>
+                                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{g.minutes} min</span>
+                                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                )}
+
+                {answers.length > 0 && (
+                    <section className="px-2 py-2">
+                        <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            Quick answers
+                        </p>
+                        <ul>
+                            {answers.map((a) => {
+                                const isOpen = openAnswer === a.i
+                                return (
+                                    <li key={a.i}>
+                                        <button
+                                            type="button"
+                                            aria-expanded={isOpen}
+                                            onClick={() => setOpenAnswer(isOpen ? null : a.i)}
+                                            className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-medium transition-colors hover:bg-muted/70"
+                                        >
+                                            <span className="flex-1">{a.q}</span>
+                                            <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', isOpen && 'rotate-180')} />
+                                        </button>
+                                        {isOpen && (
+                                            <p className="px-2 pb-3 pt-0.5 text-sm leading-relaxed text-muted-foreground">{a.a}</p>
+                                        )}
+                                    </li>
+                                )
+                            })}
+                        </ul>
+                    </section>
+                )}
+
+                {nothing && (
+                    <div className="px-6 py-8 text-center">
+                        <p className="text-sm font-medium">Nothing matches “{q.trim()}”</p>
+                        <p className="mt-1 text-xs text-muted-foreground">Ask us instead. A real person reads every message.</p>
+                    </div>
+                )}
+            </div>
+
+            <div className="flex gap-2 border-t p-3">
+                {canGuide && (
+                    <Button variant="outline" size="sm" className="flex-1" onClick={onTour}>
+                        Take the tour
+                    </Button>
+                )}
+                <Button size="sm" className="relative flex-1" onClick={onMessages}>
+                    <MessageCircle className="mr-1.5 h-4 w-4" />
+                    Message support
+                    {unread > 0 && (
+                        <span className="ml-1.5 rounded-full bg-primary-foreground px-1.5 text-[11px] font-semibold text-primary">
+                            {unread}
+                        </span>
+                    )}
+                </Button>
+            </div>
         </>
     )
 }

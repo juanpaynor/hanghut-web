@@ -8,8 +8,9 @@ import {
     LayoutDashboard, CalendarDays, Wallet, Mail, Users, ScanLine,
     Settings, Code2, ShieldCheck, ExternalLink, LogOut, Megaphone,
     MousePointerClick, Crown, Compass, BookOpen, CalendarClock, UserSearch,
-    Link2, Shirt, Store, UserCheck, Award, CreditCard, ChevronDown,
+    Link2, Shirt, Store, UserCheck, Award, CreditCard, ChevronDown, Menu,
 } from 'lucide-react'
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import type { LucideIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { OrganizerThemeToggle } from '@/components/organizer/organizer-theme'
@@ -179,8 +180,8 @@ export function OrganizerSidebar({ role, isVerified, businessName, partnerSlug, 
         el.scrollBy({ top: el.clientHeight * 0.8, behavior: 'smooth' })
     }, [])
 
-    function canSee(section: string) {
-        return NAV_PERMISSIONS[section]?.includes(role) ?? false
+    const navProps: NavLinksProps = {
+        role, isVerified, partnerSlug, storefrontUrl, capabilities, subscriptionsEnabled, merchEnabled, pathname,
     }
 
     async function handleLogout() {
@@ -209,93 +210,7 @@ export function OrganizerSidebar({ role, isVerified, businessName, partnerSlug, 
                 onScroll={measure}
                 className="always-scrollbar h-full overflow-y-auto py-3 px-2 space-y-3"
             >
-                {NAV_GROUPS.map((group, gi) => {
-                    const visibleItems = group.items.filter(item =>
-                        canSee(item.section) &&
-                        (isVerified || item.section === 'verification') &&
-                        (!item.capability || capabilities.includes(item.capability)) &&
-                        // Subscriptions are feature-gated per partner while recurring is finalized
-                        (item.section !== 'subscriptions' || subscriptionsEnabled) &&
-                        // Merch is admin-enabled per partner (controlled rollout)
-                        (item.section !== 'merch' || merchEnabled)
-                    )
-                    if (visibleItems.length === 0) return null
-
-                    return (
-                        <div key={gi}>
-                            {group.title && (
-                                <p className="px-2 mb-1 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
-                                    {group.title}
-                                </p>
-                            )}
-                            <div className="space-y-0.5">
-                                {visibleItems.map(item => {
-                                    const Icon = item.icon
-                                    // /organizer is a prefix of every other item, so it alone
-                                    // must match exactly or it would highlight everywhere.
-                                    // Everything else prefix-matches, which keeps the parent
-                                    // lit on its own child routes (Developers → /developers/embed).
-                                    const exactMatch = item.href === '/organizer'
-                                    const isActive = exactMatch
-                                        ? pathname === item.href
-                                        : pathname?.startsWith(item.href)
-
-                                    if (item.external) {
-                                        return (
-                                            <a
-                                                key={item.href}
-                                                href={item.href}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="flex items-center gap-2.5 px-2 py-2 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-                                            >
-                                                <Icon className="h-4 w-4 shrink-0" />
-                                                {item.label}
-                                                <ExternalLink className="h-3 w-3 ml-auto opacity-40" />
-                                            </a>
-                                        )
-                                    }
-
-                                    return (
-                                        <Link
-                                            key={item.href}
-                                            href={item.href}
-                                            className={cn(
-                                                'flex items-center gap-2.5 px-2 py-2 rounded-md text-sm font-medium transition-colors',
-                                                isActive
-                                                    ? 'bg-primary/10 text-primary font-semibold'
-                                                    : 'text-muted-foreground hover:text-foreground hover:bg-accent'
-                                            )}
-                                        >
-                                            <Icon className={cn('h-4 w-4 shrink-0', isActive && 'text-primary')} />
-                                            {item.label}
-                                        </Link>
-                                    )
-                                })}
-                            </div>
-                        </div>
-                    )
-                })}
-
-                {/* My Storefront external link */}
-                {isVerified && (storefrontUrl || partnerSlug) && (
-                    <div>
-                        <a
-                            href={
-                                storefrontUrl ??
-                                (typeof window !== 'undefined' && window.location.hostname === 'localhost'
-                                    ? `/${partnerSlug}`
-                                    : `https://${partnerSlug}.hanghut.com`)
-                            }
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex items-center gap-2.5 px-2 py-2 rounded-md text-sm font-medium text-primary hover:text-primary/80 hover:bg-primary/5 transition-colors"
-                        >
-                            <ExternalLink className="h-4 w-4 shrink-0" />
-                            My Storefront
-                        </a>
-                    </div>
-                )}
+                <NavLinks {...navProps} />
             </nav>
 
             {/* Top edge, once you have scrolled: tells you the list began
@@ -349,5 +264,198 @@ export function OrganizerSidebar({ role, isVerified, businessName, partnerSlug, 
                 </button>
             </div>
         </aside>
+    )
+}
+
+type NavLinksProps = {
+    role: UserRole['role']
+    isVerified: boolean
+    partnerSlug: string | null
+    storefrontUrl?: string | null
+    capabilities: string[]
+    subscriptionsEnabled: boolean
+    merchEnabled: boolean
+    pathname: string | null
+    /** Called after a link is followed (closes the phone menu). */
+    onNavigate?: () => void
+}
+
+/**
+ * The nav list itself, shared by the desktop sidebar and the phone menu so the
+ * two can never disagree about who sees what.
+ *
+ * Every item carries data-tour="nav-<section>": the coach-mark tour and the
+ * door guide point at these. Renaming a section renames its tour target.
+ */
+function NavLinks({
+    role, isVerified, partnerSlug, storefrontUrl, capabilities, subscriptionsEnabled, merchEnabled, pathname, onNavigate,
+}: NavLinksProps) {
+    function canSee(section: string) {
+        return NAV_PERMISSIONS[section]?.includes(role) ?? false
+    }
+
+    return (
+        <>
+        {NAV_GROUPS.map((group, gi) => {
+            const visibleItems = group.items.filter(item =>
+                canSee(item.section) &&
+                (isVerified || item.section === 'verification') &&
+                (!item.capability || capabilities.includes(item.capability)) &&
+                // Subscriptions are feature-gated per partner while recurring is finalized
+                (item.section !== 'subscriptions' || subscriptionsEnabled) &&
+                // Merch is admin-enabled per partner (controlled rollout)
+                (item.section !== 'merch' || merchEnabled)
+            )
+            if (visibleItems.length === 0) return null
+
+            return (
+                <div key={gi}>
+                    {group.title && (
+                        <p className="px-2 mb-1 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
+                            {group.title}
+                        </p>
+                    )}
+                    <div className="space-y-0.5">
+                        {visibleItems.map(item => {
+                            const Icon = item.icon
+                            // /organizer is a prefix of every other item, so it alone
+                            // must match exactly or it would highlight everywhere.
+                            // Everything else prefix-matches, which keeps the parent
+                            // lit on its own child routes (Developers → /developers/embed).
+                            const exactMatch = item.href === '/organizer'
+                            const isActive = exactMatch
+                                ? pathname === item.href
+                                : pathname?.startsWith(item.href)
+
+                            if (item.external) {
+                                return (
+                                    <a
+                                        key={item.href}
+                                        href={item.href}
+                                        data-tour={`nav-${item.section}`}
+                                        onClick={onNavigate}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="flex items-center gap-2.5 px-2 py-2 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+                                    >
+                                        <Icon className="h-4 w-4 shrink-0" />
+                                        {item.label}
+                                        <ExternalLink className="h-3 w-3 ml-auto opacity-40" />
+                                    </a>
+                                )
+                            }
+
+                            return (
+                                <Link
+                                    key={item.href}
+                                    href={item.href}
+                                    data-tour={`nav-${item.section}`}
+                                    onClick={onNavigate}
+                                    className={cn(
+                                        'flex items-center gap-2.5 px-2 py-2 rounded-md text-sm font-medium transition-colors',
+                                        isActive
+                                            ? 'bg-primary/10 text-primary font-semibold'
+                                            : 'text-muted-foreground hover:text-foreground hover:bg-accent'
+                                    )}
+                                >
+                                    <Icon className={cn('h-4 w-4 shrink-0', isActive && 'text-primary')} />
+                                    {item.label}
+                                </Link>
+                            )
+                        })}
+                    </div>
+                </div>
+            )
+        })}
+
+        {/* My Storefront external link */}
+        {isVerified && (storefrontUrl || partnerSlug) && (
+            <div>
+                <a
+                    href={
+                        storefrontUrl ??
+                        (typeof window !== 'undefined' && window.location.hostname === 'localhost'
+                            ? `/${partnerSlug}`
+                            : `https://${partnerSlug}.hanghut.com`)
+                    }
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={onNavigate}
+                    className="flex items-center gap-2.5 px-2 py-2 rounded-md text-sm font-medium text-primary hover:text-primary/80 hover:bg-primary/5 transition-colors"
+                >
+                    <ExternalLink className="h-4 w-4 shrink-0" />
+                    My Storefront
+                </a>
+            </div>
+        )}
+        </>
+    )
+}
+
+/**
+ * The phone menu. Phones had no navigation at all: the sidebar is md+ only
+ * and the top bar was a logo and a name, so on a phone every page except the
+ * dashboard was reachable only by typing its address. Same list as the
+ * sidebar, in a sheet.
+ */
+export function OrganizerMobileNav({
+    role, isVerified, businessName, partnerSlug, storefrontUrl, capabilities = ['organizer'], subscriptionsEnabled = false, merchEnabled = false,
+}: Props) {
+    const pathname = usePathname()
+    const router = useRouter()
+    const [open, setOpen] = useState(false)
+
+    async function handleLogout() {
+        await createClient().auth.signOut()
+        router.push('/organizer/login')
+        router.refresh()
+    }
+
+    return (
+        <Sheet open={open} onOpenChange={setOpen}>
+            <SheetTrigger asChild>
+                <button
+                    type="button"
+                    aria-label="Open menu"
+                    data-tour="nav-menu"
+                    className="-ml-1.5 rounded-md p-1.5 text-foreground hover:bg-accent"
+                >
+                    <Menu className="h-5 w-5" />
+                </button>
+            </SheetTrigger>
+            <SheetContent side="left" className="flex w-72 flex-col gap-0 p-0">
+                <div className="border-b px-4 py-5">
+                    <SheetTitle className="text-left">
+                        <span className="inline-block -rotate-1 rounded bg-primary px-3 py-1.5 font-headline text-sm font-bold tracking-wide text-primary-foreground">
+                            HANGHUT
+                        </span>
+                    </SheetTitle>
+                    <p className="mt-2 truncate text-xs font-medium text-muted-foreground">{businessName}</p>
+                </div>
+                <nav className="flex-1 space-y-3 overflow-y-auto px-2 py-3">
+                    <NavLinks
+                        role={role}
+                        isVerified={isVerified}
+                        partnerSlug={partnerSlug}
+                        storefrontUrl={storefrontUrl}
+                        capabilities={capabilities}
+                        subscriptionsEnabled={subscriptionsEnabled}
+                        merchEnabled={merchEnabled}
+                        pathname={pathname}
+                        onNavigate={() => setOpen(false)}
+                    />
+                </nav>
+                <div className="space-y-2 border-t px-2 py-3">
+                    <OrganizerThemeToggle />
+                    <button
+                        onClick={handleLogout}
+                        className="flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-red-500/10 hover:text-red-600"
+                    >
+                        <LogOut className="h-4 w-4 shrink-0" />
+                        Logout
+                    </button>
+                </div>
+            </SheetContent>
+        </Sheet>
     )
 }

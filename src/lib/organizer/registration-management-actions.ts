@@ -178,8 +178,21 @@ export async function getEventRegistrations(
 
     const matchedUserIds = search ? await searchMatchedUserIds(search) : []
 
+    /**
+     * "Confirmed only" never applies to the PENDING bucket.
+     *
+     * Confirmed means "has a ticket or a completed payment", and a request
+     * waiting for approval cannot have either yet: approval is what lets them
+     * get one. So the filter emptied every approval queue the moment the
+     * organizer clicked the Pending tab or Refresh, and a queue that looks empty
+     * is a queue nobody works. VLC's invite-only party had 7 people waiting
+     * two days out with nothing on screen to approve (team_comms #423).
+     */
+    const confirmedApplies = (group?: RegistrationStatusGroup) =>
+        !!opts.confirmedOnly && group !== 'pending'
+
     const applyFilters = (q: any) => {
-        if (opts.confirmedOnly) q = q.eq('is_confirmed', true)
+        if (confirmedApplies(opts.statusGroup)) q = q.eq('is_confirmed', true)
         if (opts.statusGroup) q = q.in('status', STATUS_GROUPS[opts.statusGroup] as unknown as string[])
         if (search) {
             const clauses = [
@@ -204,7 +217,7 @@ export async function getEventRegistrations(
             .select('id', { count: 'exact', head: true })
             .eq('event_id', eventId)
             .in('status', STATUS_GROUPS[group] as unknown as string[])
-        if (opts.confirmedOnly) q = q.eq('is_confirmed', true)
+        if (confirmedApplies(group)) q = q.eq('is_confirmed', true)
         return q
     }
 
@@ -260,12 +273,15 @@ export async function getEventRegistrations(
         countFor('pending'),
         countFor('approved'),
         countFor('rejected'),
+        // Everything except pending, under the same filter as the list. The
+        // pending count is added back below, so an event whose only rows are
+        // people waiting for approval does not read as empty.
         (() => {
             let q = adminClient
                 .from('event_registrations')
                 .select('id', { count: 'exact', head: true })
                 .eq('event_id', eventId)
-                .neq('status', 'cancelled')
+                .not('status', 'in', '("cancelled","pending")')
             if (opts.confirmedOnly) q = q.eq('is_confirmed', true)
             return q
         })(),
@@ -317,7 +333,7 @@ export async function getEventRegistrations(
             pending: pendingCount ?? 0,
             approved: approvedCount ?? 0,
             rejected: rejectedCount ?? 0,
-            total: allCount ?? 0,
+            total: (allCount ?? 0) + (pendingCount ?? 0),
             unfiltered: unfilteredCount ?? 0,
         },
         page,

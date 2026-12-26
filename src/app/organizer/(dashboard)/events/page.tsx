@@ -146,7 +146,7 @@ export default async function OrganizerEventsPage(props: Props) {
                     <h1 className="text-4xl font-bold mb-2">My Events</h1>
                     <p className="text-muted-foreground">Manage your ticketed events</p>
                 </div>
-                <Link href="/organizer/events/create">
+                <Link href="/organizer/events/create" data-tour="events-create">
                     <Button size="lg" className="bg-primary">
                         <Plus className="h-5 w-5 mr-2" />
                         Create Event

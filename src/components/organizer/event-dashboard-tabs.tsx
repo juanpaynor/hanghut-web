@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Button } from '@/components/ui/button'
 import { EventStoryFrames } from '@/components/organizer/event-story-frames'
 import { EventForm } from '@/components/organizer/event-form'
 import { TicketTiersManager } from '@/components/organizer/ticket-tiers-manager'
@@ -20,7 +21,7 @@ import { SeatMapTab } from '@/components/organizer/seat-map-tab'
 import { AnalyticsTabLazy } from '@/components/organizer/analytics-tab-lazy'
 import { EventShareTab } from '@/components/organizer/event-share-tab'
 import { EventFeedbackTab } from '@/components/organizer/event-feedback-tab'
-import { FileText, Ticket, Users, LayoutDashboard, Palette, Armchair, ExternalLink, ClipboardList, UserCheck, Mail, BarChart2, Share2, Star } from 'lucide-react'
+import { AlertTriangle, FileText, Ticket, Users, LayoutDashboard, Palette, Armchair, ExternalLink, ClipboardList, UserCheck, Mail, BarChart2, Share2, Star } from 'lucide-react'
 import { EventInvitesManager } from '@/components/organizer/event-invites-manager'
 import { Attendee } from '@/lib/organizer/attendee-actions'
 import { PromoCode } from '@/lib/organizer/promo-actions'
@@ -43,6 +44,8 @@ interface EventDashboardTabsProps {
     /** Pre-registrants cleared to buy, and (approval events only) still unreviewed. */
     presaleCleared: number
     presalePending: number
+    /** Guest-list size on an invite-only event; null when the event is not invite-only. */
+    inviteCount?: number | null
     /** {on_list, bought, tickets_left, capped} from presale_conversion. */
     presaleConversion: { on_list: number; bought: number; tickets_left: number; capped: boolean } | null
     /** The presale emails with defaults filled in, and where a test send goes. */
@@ -83,6 +86,7 @@ export function EventDashboardTabs({
     initialAttendeeTotal,
     presaleCleared,
     presalePending,
+    inviteCount = null,
     presaleConversion,
     presaleEmailCopy,
     organizerEmail,
@@ -105,7 +109,20 @@ export function EventDashboardTabs({
     // Registrations exist for ANY event with questions (auto-approve just skips
     // the review step), not only approval-gated ones. Gating the tab on
     // require_approval hid every auto-approved answer from the organizer.
-    const showRegistrations = !!event.require_approval || initialQuestions.length > 0 || initialRegistrations.counts.total > 0
+    //
+    // Invite-only is an approval flow too: anyone not on the guest list lands in
+    // 'pending' and waits for the organizer (submit_event_request). It used to
+    // get the plain "Responses" list with no Pending queue, so on an event with
+    // an empty guest list the people waiting had nowhere obvious to be approved.
+    const approvalFlow = !!event.require_approval || !!event.invite_only
+    const showRegistrations = approvalFlow || initialQuestions.length > 0 || initialRegistrations.counts.total > 0
+    // Invite-only with nobody on the list = every single guest needs a manual
+    // approval, which organizers do not expect (they switch it on meaning
+    // "private"). Not shown once the event is over: nothing left to fix.
+    const eventOver = event.start_datetime
+        ? new Date(event.end_datetime ?? event.start_datetime).getTime() < Date.now() - 12 * 3600_000
+        : false
+    const emptyGuestList = !!event.invite_only && inviteCount === 0 && !eventOver
     // A mixed event sells part of its inventory off the seat map, so it needs
     // the Seat Map tab just as much as a fully assigned-seating one.
     const usesSeatMap = event.seating_type === 'assigned_seating' || event.seating_type === 'mixed'
@@ -137,6 +154,54 @@ export function EventDashboardTabs({
 
     return (
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+            {emptyGuestList && (
+                <div
+                    role="status"
+                    className="mb-4 flex flex-col gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 sm:flex-row sm:items-start"
+                >
+                    <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-amber-950 dark:text-amber-100">
+                            Nobody gets in until you add guests
+                        </p>
+                        <p className="mt-1 text-sm text-amber-900/90 dark:text-amber-100/80">
+                            This event is invite-only, but your guest list is empty. So everyone who asks to come
+                            has to wait for you to approve them, one by one.
+                            {presalePending > 0 && (
+                                <>
+                                    {' '}
+                                    <strong>
+                                        {presalePending === 1
+                                            ? '1 person is waiting right now.'
+                                            : `${presalePending} people are waiting right now.`}
+                                    </strong>
+                                </>
+                            )}
+                        </p>
+                        <p className="mt-1 text-sm text-amber-900/90 dark:text-amber-100/80">
+                            Just wanted the event private? Turn off invite-only in Edit Details and people can
+                            RSVP straight away.
+                        </p>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                            {presalePending > 0 && (
+                                <Button size="sm" onClick={() => setActiveTab('registrations')}>
+                                    Review {presalePending === 1 ? 'request' : `${presalePending} requests`}
+                                </Button>
+                            )}
+                            <Button
+                                size="sm"
+                                variant={presalePending > 0 ? 'outline' : 'default'}
+                                onClick={() => setActiveTab('invites')}
+                            >
+                                Add guests
+                            </Button>
+                            <Button size="sm" variant="ghost" onClick={() => setActiveTab('edit')}>
+                                Edit details
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            )}
             <TabsList className="flex flex-wrap h-auto w-full max-w-5xl justify-start gap-1 bg-muted/50 p-1">
                 <TabsTrigger value="overview" className="flex items-center gap-2">
                     <LayoutDashboard className="h-4 w-4" />
@@ -173,7 +238,7 @@ export function EventDashboardTabs({
                 {showRegistrations && (
                     <TabsTrigger value="registrations" className="flex items-center gap-2">
                         <UserCheck className="h-4 w-4" />
-                        {event.require_approval ? 'Registrations' : 'Responses'}
+                        {approvalFlow ? 'Registrations' : 'Responses'}
                         {initialRegistrations.counts.pending > 0 && (
                             <span className="ml-1 bg-amber-500 text-white text-xs rounded-full h-4 w-4 flex items-center justify-center font-bold">
                                 {initialRegistrations.counts.pending}
@@ -374,9 +439,11 @@ export function EventDashboardTabs({
             {showRegistrations && (
                 <TabsContent value="registrations" className="mt-6 animate-in fade-in-50 duration-300">
                     <div className="mb-4">
-                        <h3 className="text-xl font-semibold">{event.require_approval ? 'Registration Requests' : 'Registration Responses'}</h3>
+                        <h3 className="text-xl font-semibold">{approvalFlow ? 'Registration Requests' : 'Registration Responses'}</h3>
                         <p className="text-sm text-muted-foreground mt-1">
-                            {event.require_approval
+                            {event.invite_only && !event.require_approval
+                                ? 'People on your guest list get in automatically. Everyone else who asks to come waits here for you to approve or reject them.'
+                                : event.require_approval
                                 ? 'Review and approve or reject attendee registration requests.'
                                 : 'Everything attendees answered when they registered. Export it as a CSV for your own lists.'}
                         </p>
@@ -386,7 +453,7 @@ export function EventDashboardTabs({
                         eventTitle={event.title}
                         initialPage={initialRegistrations}
                         initialStats={initialAnswerStats}
-                        approvalMode={!!event.require_approval}
+                        approvalMode={approvalFlow}
                         abandonUnpaidAfterHours={event.abandon_unpaid_after_hours ?? null}
                     />
                 </TabsContent>

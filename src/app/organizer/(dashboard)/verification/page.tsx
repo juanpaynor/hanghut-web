@@ -250,7 +250,7 @@ export default async function VerificationPage({
                 const baseChannels = ['Maya', 'GrabPay', 'Bank Direct Debit (BPI, UnionBank, RCBC)']
 
                 return (
-                    <Card>
+                    <Card data-tour="verify-methods">
                         <CardHeader>
                             <CardTitle className="text-lg">Payment Methods</CardTitle>
                             <CardDescription>What your customers can use to pay you.</CardDescription>
@@ -311,13 +311,13 @@ export default async function VerificationPage({
 
             {/* E-sign the Xendit Service Agreement (self-rolled e-consent → SERVICE_AGREEMENT_DOCUMENT) */}
             {partnerCanEdit && !isAdminActing && (
-                <div className="mb-6"><ServiceAgreementSign /></div>
+                <div className="mb-6" data-tour="verify-agreement"><ServiceAgreementSign /></div>
             )}
 
             {/* Submission Form — hidden while awaiting admin review ('pending_review')
                 or payment-provider verification ('submitted') */}
             {showForm && (
-                <Card>
+                <Card data-tour="verify-form">
                     {isAdminActing && (
                         <div className="rounded-t-lg border-b bg-amber-50 px-6 py-3 text-sm text-amber-900">
                             <span className="font-semibold">Admin mode</span> — editing{' '}

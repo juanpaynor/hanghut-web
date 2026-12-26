@@ -1068,7 +1068,7 @@ export function EventForm({
             </div>
 
             {!isEditing && (
-                <nav className="flex flex-wrap items-center gap-1.5">
+                <nav className="flex flex-wrap items-center gap-1.5" data-tour="event-steps">
                     {stepKeys.map((key, i) => (
                         <button
                             key={key}
@@ -1122,7 +1122,7 @@ export function EventForm({
 
             <div className="grid lg:grid-cols-[minmax(0,1fr)_360px] gap-8 items-start">
                 <div className="min-w-0 space-y-8">
-                    <div id="sec-basics" className={`scroll-mt-24 ${stepCls('basics')}`}>
+                    <div id="sec-basics" data-tour="event-basics" className={`scroll-mt-24 ${stepCls('basics')}`}>
                 {/* Basic Information */}
                 <Card className="p-6">
                     <h2 className="text-2xl font-bold mb-6">Basic Information</h2>
@@ -1848,6 +1848,18 @@ export function EventForm({
                                     register; others can request to join. Manage your guest list from the
                                     event&apos;s Invites tab after saving.
                                 </p>
+                                {/* Said at the moment of switching it on, because the
+                                    common reading of "private" is "unlisted", and an
+                                    empty guest list turns every guest into a manual
+                                    approval (team_comms #423). The event dashboard
+                                    repeats this until the list has someone on it. */}
+                                {formData.invite_only && (
+                                    <p className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-950 dark:text-amber-100">
+                                        Remember to add your guests after saving. Until you do, everyone who asks to
+                                        come has to wait for you to approve them. Only want it hidden from browsing?
+                                        An unlisted event does that without the guest list.
+                                    </p>
+                                )}
                             </div>
                             <Switch
                                 className="shrink-0"
@@ -2499,7 +2511,7 @@ export function EventForm({
                 </div>{/* /form column */}
 
                 {/* Live event-page preview */}
-                <aside className="hidden lg:block lg:sticky lg:top-6">
+                <aside className="hidden lg:block lg:sticky lg:top-6" data-tour="event-preview">
                     <EventPreviewPane
                         title={formData.title}
                         categoryLabel={categories.find(c => c.key === formData.category)?.label || null}

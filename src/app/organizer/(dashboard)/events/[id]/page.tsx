@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { getPresaleEmailCopy } from '@/lib/organizer/presale-announce-actions'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
@@ -153,7 +154,18 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
     // counts cost nothing. `pending` is only ever non-zero when the event also
     // requires approval, and it is shown because an unreviewed pre-registrant
     // is a dead link at the exact moment they try to buy.
-    const [presaleCleared, presalePending, presaleConv, presaleCopy] = await Promise.all([
+    // Guest-list size, only for invite-only events. Admin client because the
+    // event_invites policy admits the partner OWNER only, so a team manager
+    // would read 0 and be told their full guest list is empty. Ownership of
+    // this event was already established by the organizer_id read above.
+    const inviteCountQuery = event.invite_only
+        ? createAdminClient()
+            .from('event_invites')
+            .select('id', { count: 'exact', head: true })
+            .eq('event_id', id)
+        : Promise.resolve({ count: null as number | null })
+
+    const [presaleCleared, presalePending, presaleConv, presaleCopy, inviteCountRes] = await Promise.all([
         supabase.from('event_registrations').select('id', { count: 'exact', head: true })
             .eq('event_id', id).in('status', ['approved', 'auto_approved']),
         supabase.from('event_registrations').select('id', { count: 'exact', head: true })
@@ -165,6 +177,7 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
         // The two presale emails with the defaults already resolved, so the
         // editor opens on exactly what would be sent rather than empty boxes.
         getPresaleEmailCopy(id),
+        inviteCountQuery,
     ])
 
     const stats = statsRows?.[0] ?? { sold_count: 0, checked_in_count: 0, gross_revenue: 0, refunded_amount: 0 }
@@ -246,6 +259,7 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
                 initialAttendeeTotal={attendeeTotal}
                 presaleCleared={presaleCleared.count ?? 0}
                 presalePending={presalePending.count ?? 0}
+                inviteCount={inviteCountRes.count ?? null}
                 presaleConversion={(presaleConv.data as any) ?? null}
                 presaleEmailCopy={'error' in presaleCopy ? null : presaleCopy}
                 organizerEmail={user.email ?? ''}
