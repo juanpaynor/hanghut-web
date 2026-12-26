@@ -15,7 +15,7 @@ const COLUMNS: { title: string; links: { label: string; href: string; external?:
             { label: "Pricing", href: "/pricing" },
             { label: "Experiences", href: "/experiences" },
             { label: "Discover Events", href: "/events" },
-            { label: "Download App", href: "/download" },
+            { label: "Download App", href: "/app" },
         ],
     },
     {

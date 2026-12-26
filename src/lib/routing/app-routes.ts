@@ -60,6 +60,8 @@ export const APP_ROUTE_PREFIXES = [
     // Legal (same text on every host)
     '/privacy-policy', '/terms-of-service', '/terms',
     '/download',
+    // The one smart "get the app" link. Works on partner domains too.
+    '/app',
 ] as const
 
 /**

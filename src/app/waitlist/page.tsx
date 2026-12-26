@@ -66,6 +66,7 @@ export default function WaitlistPage() {
                             src="/logo_transparent.png"
                             alt="HangHut Logo"
                             fill
+                            sizes="40px"
                             className="object-contain"
                         />
                     </div>
@@ -90,6 +91,7 @@ export default function WaitlistPage() {
                                 src="/logo_transparent.png"
                                 alt="HangHut"
                                 fill
+                                sizes="56px"
                                 className="object-contain"
                             />
                         </div>

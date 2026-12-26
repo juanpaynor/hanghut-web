@@ -34,17 +34,25 @@ const spaceMono = Space_Mono({ weight: '400', subsets: ['latin'], variable: '--f
 export const revalidate = 60 // ISR: cache for 60 seconds
 
 const getPartnerAndEvents = cache(async (slug: string) => {
+    // Browsers ask for /favicon.ico (and bots for /robots.txt-style files) on
+    // their own, and this catch-all route used to turn each one into a partner
+    // lookup plus a logged error. No partner slug contains a dot, so a dotted
+    // "slug" is a file request: skip the database.
+    if (slug.includes('.')) return null
+
     const supabase = await createClient()
     const { data: partner, error } = await supabase
         .from('partners')
         .select('id, business_name, slug, description, profile_photo_url, cover_image_url, social_links, branding, verified, show_membership_tab, subscriptions_enabled, custom_domain, custom_domain_verified')
         .eq('slug', slug)
-        .single()
+        .maybeSingle()
 
     if (error) {
         console.error('[Storefront] Error finding slug:', slug, error)
         return null
     }
+    // A slug nobody owns is an ordinary 404, not an error worth logging.
+    if (!partner) return null
 
     const now = new Date().toISOString()
     const showPast = partner.branding?.content?.show_past_events ?? false

@@ -7,10 +7,17 @@ import { AnimatePresence, motion, useReducedMotion, useScroll, useTransform } fr
 import { ArrowRight } from "lucide-react";
 import { Magnetic, MaskedLines } from "./primitives";
 import { StoreButtons } from "@/components/landing/store-buttons";
+import { burstAt } from "./falling-objects";
+
+// Pressing a hero button pops confetti out of it (see falling-objects.tsx).
+const popFrom = (e: React.PointerEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    burstAt(r.left + r.width / 2, r.top + r.height / 2);
+};
 
 // Both layers touch window/canvas, so neither can render on the server.
 const LightField = dynamic(() => import("./light-field"), { ssr: false });
-const PhysicsCards = dynamic(() => import("./physics-cards"), { ssr: false });
+const FallingObjects = dynamic(() => import("./falling-objects"), { ssr: false });
 
 // The sentence holds still; the verb is what changes. Same device as before —
 // it is the single best line on the old page and there was no reason to lose it.
@@ -48,7 +55,7 @@ export default function Hero() {
                 className="pointer-events-none absolute inset-0 z-[2]"
                 style={{
                     background:
-                        "radial-gradient(ellipse 52% 46% at 50% 46%, rgba(255,255,255,0.92) 28%, rgba(255,255,255,0.66) 56%, transparent 80%)",
+                        "radial-gradient(ellipse 40% 34% at 50% 45%, rgba(255,255,255,0.88) 30%, rgba(255,255,255,0.45) 62%, transparent 86%)",
                 }}
             />
 
@@ -57,7 +64,7 @@ export default function Hero() {
                 erases them — on the old dark ground the same veil was invisible
                 because the cards were dark too. The headline is heavy and nearly
                 black, so it still reads where a card drifts behind it. */}
-            <PhysicsCards />
+            <FallingObjects />
 
             <motion.div
                 style={reduce ? undefined : { y: contentY, opacity: contentOpacity, scale: contentScale }}
@@ -114,8 +121,10 @@ export default function Hero() {
                     <Magnetic>
                         <Link
                             href="/events"
-                            className="group inline-flex items-center gap-2 rounded-full bg-[var(--lp-brand)] px-8 py-4 text-sm font-semibold uppercase tracking-[0.12em] text-[var(--lp-brand-fg)] shadow-[0_14px_34px_-10px_rgba(79,70,229,0.55)] transition-shadow hover:shadow-[0_18px_46px_-8px_rgba(79,70,229,0.7)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--lp-brand-soft)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--lp-void)]"
+                            onPointerDown={popFrom}
+                            className="group relative inline-flex items-center gap-2 overflow-hidden rounded-full active:scale-[0.95] transition-[transform,box-shadow] bg-[var(--lp-brand)] px-8 py-4 text-sm font-semibold uppercase tracking-[0.12em] text-[var(--lp-brand-fg)] shadow-[0_14px_34px_-10px_rgba(79,70,229,0.55)] hover:shadow-[0_18px_46px_-8px_rgba(79,70,229,0.7)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--lp-brand-soft)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--lp-void)]"
                         >
+                            <span aria-hidden className="lp-shine" />
                             Explore events
                             <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
                         </Link>
@@ -123,8 +132,10 @@ export default function Hero() {
                     <Magnetic>
                         <Link
                             href="/organizer/login"
-                            className="inline-flex items-center gap-2 rounded-full border border-[var(--lp-line-strong)] bg-[var(--lp-deep)] px-8 py-4 text-sm font-semibold uppercase tracking-[0.12em] text-[var(--lp-text)] backdrop-blur-xs transition-colors hover:border-[var(--lp-brand-soft)] hover:bg-[var(--lp-brand)]/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--lp-brand-soft)]"
+                            onPointerDown={popFrom}
+                            className="group relative inline-flex items-center gap-2 overflow-hidden rounded-full active:scale-[0.95] transition-[transform,background-color,border-color] border border-[var(--lp-line-strong)] bg-[var(--lp-deep)] px-8 py-4 text-sm font-semibold uppercase tracking-[0.12em] text-[var(--lp-text)] backdrop-blur-xs hover:border-[var(--lp-brand-soft)] hover:bg-[var(--lp-brand)]/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--lp-brand-soft)]"
                         >
+                            <span aria-hidden className="lp-shine lp-shine-brand" />
                             Start selling
                         </Link>
                     </Magnetic>

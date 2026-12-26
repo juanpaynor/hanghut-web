@@ -64,7 +64,7 @@ const FRAGMENT = /* glsl */ `
 
   void main() {
     vec2 uv = vUv;
-    vec2 p  = uv * vec2(2.4, 1.5) + uPointer * 0.10;
+    vec2 p  = uv * vec2(2.4, 1.5) + uPointer * 0.28;
     float t = uTime * 0.045;
 
     // Domain-warped fbm: the second fbm displaces the first, which is what
@@ -76,10 +76,14 @@ const FRAGMENT = /* glsl */ `
 
     vec3 indigo = vec3(0.310, 0.275, 0.898);
     vec3 violet = vec3(0.655, 0.616, 1.000);
+    vec3 pink   = vec3(1.000, 0.373, 0.635);
     vec3 col    = mix(indigo, violet, smoothstep(0.30, 0.82, n));
+    // A warm pink crest on the brightest folds, so the light reads as colour
+    // and not just a purple stain.
+    col = mix(col, pink, smoothstep(0.62, 0.95, n) * 0.6);
 
     float d = distance(uv, vec2(0.5, 0.88));
-    float a = glow * smoothstep(1.10, 0.05, d) * 0.42;
+    float a = glow * smoothstep(1.10, 0.05, d) * 0.75;
 
     gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
   }
@@ -156,7 +160,7 @@ function Particles({ count }: { count: number }) {
                 sizeAttenuation
                 color="#6d5efc"
                 transparent
-                opacity={0.45}
+                opacity={0.7}
                 depthWrite={false}
             />
         </points>

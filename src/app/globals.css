@@ -372,6 +372,31 @@
   text-wrap: balance;
 }
 
+.lp-shine {
+  /* A light sweep across a landing button on hover. The button needs
+     `relative overflow-hidden`. */
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
+  transform: translateX(-120%);
+}
+.lp-shine-brand {
+  background: linear-gradient(110deg, transparent 30%, rgba(109, 94, 252, 0.28) 50%, transparent 70%);
+}
+@media (hover: hover) {
+  .group:hover > .lp-shine {
+    animation: lp-shine 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+@keyframes lp-shine {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(120%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .group:hover > .lp-shine { animation: none; }
+}
+
 .lp-mono {
   font-family: var(--lp-mono);
   font-feature-settings: 'tnum' 1;

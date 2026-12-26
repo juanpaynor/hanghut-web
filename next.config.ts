@@ -98,6 +98,14 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  async redirects() {
+    return [
+      // The old early-access download page (TestFlight + raw APK) is retired;
+      // /app is the one smart link that sends each phone to its own store.
+      // Query strings (e.g. ?ref=) carry over automatically.
+      { source: '/download', destination: '/app', permanent: true },
+    ];
+  },
   async rewrites() {
     return [
       // iOS Universal Links: serve the AASA at the exact extensionless path Apple

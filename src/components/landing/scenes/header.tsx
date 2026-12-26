@@ -87,7 +87,7 @@ export default function LandingHeader() {
                 <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-6 md:px-12">
                     <Link href="/" className="group relative flex items-center" aria-label="HangHut home">
                         <span className="relative block h-11 w-11 transition-transform duration-500 group-hover:rotate-[8deg] group-hover:scale-110">
-                            <Image src="/logo_transparent.png" alt="HangHut" fill className="object-contain" />
+                            <Image src="/logo_transparent.png" alt="HangHut" fill sizes="44px" className="object-contain" />
                         </span>
                     </Link>
 
