@@ -1,5 +1,7 @@
 'use server'
 
+import { requireAdminRole, FINANCE_STAFF } from '@/lib/admin/require-admin'
+
 import { createClient } from '@/lib/supabase/server'
 
 /**
@@ -12,6 +14,9 @@ import { BankCode } from '@/lib/constants/banks'
  * Approve a payout request and trigger Xendit Disbursement
  */
 export async function approvePayout(payoutId: string) {
+    const gate = await requireAdminRole(FINANCE_STAFF)
+    if ('error' in gate) return { success: false, message: gate.error }
+
     const supabase = await createClient()
 
     // 1. Get Auth Session (Required for Edge Function verification)
@@ -52,6 +57,9 @@ export async function approvePayout(payoutId: string) {
  * Unlinks associated transactions so funds become available again.
  */
 export async function rejectPayout(payoutId: string, reason: string) {
+    const gate = await requireAdminRole(FINANCE_STAFF)
+    if ('error' in gate) throw new Error(gate.error)
+
     const supabase = await createClient()
 
     // Only an un-actioned request may be rejected. Once approve-payout has fired
@@ -105,6 +113,9 @@ export async function rejectPayout(payoutId: string, reason: string) {
  * Mark payout as processing (Xendit disbursement initiated)
  */
 export async function markPayoutProcessing(payoutId: string, xenditDisbursementId: string) {
+    const gate = await requireAdminRole(FINANCE_STAFF)
+    if ('error' in gate) throw new Error(gate.error)
+
     const supabase = await createClient()
 
     const { error } = await supabase
@@ -128,6 +139,9 @@ export async function markPayoutProcessing(payoutId: string, xenditDisbursementI
  * Mark payout as completed
  */
 export async function markPayoutCompleted(payoutId: string) {
+    const gate = await requireAdminRole(FINANCE_STAFF)
+    if ('error' in gate) throw new Error(gate.error)
+
     const supabase = await createClient()
 
     const { error } = await supabase
@@ -150,6 +164,9 @@ export async function markPayoutCompleted(payoutId: string) {
  * Get transactions associated with a payout
  */
 export async function getPayoutTransactions(payoutId: string) {
+    const gate = await requireAdminRole(FINANCE_STAFF)
+    if ('error' in gate) return []
+
     const supabase = await createClient()
 
     const { data: transactions, error } = await supabase

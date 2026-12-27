@@ -1,5 +1,7 @@
 'use server'
 
+import { requireAdminRole, ANY_ADMIN } from '@/lib/admin/require-admin'
+
 import { createClient } from '@/lib/supabase/server'
 import { subDays, format } from 'date-fns'
 
@@ -47,6 +49,9 @@ function parsePrometheusWithLabel(text: string, metricName: string, label: strin
 }
 
 export async function getSupabaseMetrics(): Promise<InfraMetrics> {
+    const gate = await requireAdminRole(ANY_ADMIN)
+    if ('error' in gate) return { cpuPercent: 0, ramPercent: 0, ramUsedMB: 0, ramTotalMB: 0, diskUsedGB: 0, diskTotalGB: 0, diskPercent: 0, activeConnections: 0, maxConnections: 0, uptimeSeconds: 0, available: false }
+
     const projectRef = process.env.SUPABASE_PROJECT_REF || 'rahhezqtkpvkialnduft'
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
 
@@ -176,6 +181,9 @@ export async function getPlatformStats(): Promise<{
     signupTrend: SignupTrend[]
     recentUsers: RecentUser[]
 }> {
+    const gate = await requireAdminRole(ANY_ADMIN)
+    if ('error' in gate) throw new Error(gate.error)
+
     const supabase = await createClient()
 
     const todayStart = new Date()

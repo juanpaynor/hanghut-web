@@ -104,6 +104,8 @@ const nextConfig: NextConfig = {
       // /app is the one smart link that sends each phone to its own store.
       // Query strings (e.g. ?ref=) carry over automatically.
       { source: '/download', destination: '/app', permanent: true },
+      // The app is live in both stores, so the pre-launch waitlist is retired too.
+      { source: '/waitlist', destination: '/app', permanent: true },
     ];
   },
   async rewrites() {

@@ -134,6 +134,8 @@ export function ReportsClient({
                                     <TableCell className="text-slate-700">
                                         {report.reported?.display_name || (
                                             report.target_type === 'user' ? 'Unknown' :
+                                                (report as any).metadata?.kind === 'spot_review'
+                                                    ? `[Spot review] ${(report as any).metadata?.target_name ?? ''}`.trim() :
                                                 report.target_type === 'table' ? '[Table]' :
                                                     `[${report.target_type}]`
                                         )}

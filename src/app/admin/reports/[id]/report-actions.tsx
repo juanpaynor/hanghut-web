@@ -24,7 +24,7 @@ import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/hooks/use-toast'
 import { banUser, type BanAction } from '@/lib/admin/actions'
-import { deleteReportedContent, resolveReport } from '@/lib/admin/moderation-actions'
+import { deleteReportedContent, removeSpotReview, resolveReport } from '@/lib/admin/moderation-actions'
 import { Ban, ShieldAlert, Trash2, AlertTriangle } from 'lucide-react'
 
 interface ReportActionsProps {
@@ -129,16 +129,21 @@ export function ReportActions({
 
     const handleDeleteContent = async () => {
         setDeleteLoading(true)
-        const result = await deleteReportedContent(targetType, targetId)
+        // A spot review is cleared off the person's save, not deleted, and the
+        // action resolves the report itself.
+        const result = isSpotReview
+            ? await removeSpotReview(targetId, reportId)
+            : await deleteReportedContent(targetType, targetId)
         setDeleteLoading(false)
 
         if (result.success) {
-            // Auto-resolve the report
-            await resolveReport(reportId)
+            if (!isSpotReview) await resolveReport(reportId)
 
             toast({
-                title: 'Content deleted',
-                description: `The reported ${targetType} has been removed.`,
+                title: isSpotReview ? 'Review removed' : 'Content deleted',
+                description: isSpotReview
+                    ? 'The rating, text and photo are gone. The person keeps the place saved.'
+                    : `The reported ${targetType} has been removed.`,
             })
             setDeleteDialogOpen(false)
             router.refresh()
@@ -192,7 +197,8 @@ export function ReportActions({
         setWarnLoading(false)
     }
 
-    const canDeleteContent = ['post', 'table', 'comment', 'message'].includes(targetType)
+    const isSpotReview = targetType === 'spot_review'
+    const canDeleteContent = ['post', 'table', 'comment', 'message', 'spot_review'].includes(targetType)
 
     return (
         <Card className="bg-card border-border">
@@ -254,9 +260,14 @@ export function ReportActions({
                             disabled={!canDeleteContent}
                         >
                             <Trash2 className="h-4 w-4 mr-2" />
-                            Delete Content
+                            {isSpotReview ? 'Remove Review' : 'Delete Content'}
                         </Button>
                     </div>
+                    {isSpotReview && (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                            Dismissing this report puts the review back in the app if fewer than 3 reports are still open.
+                        </p>
+                    )}
                 </div>
             </CardContent>
 
@@ -355,10 +366,12 @@ export function ReportActions({
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
                             <AlertTriangle className="h-5 w-5 text-red-500" />
-                            Delete Reported Content
+                            {isSpotReview ? 'Remove Spot Review' : 'Delete Reported Content'}
                         </DialogTitle>
                         <DialogDescription className="text-slate-400">
-                            This will permanently delete the reported {targetType}. The report will be auto-resolved.
+                            {isSpotReview
+                                ? 'This clears the star rating, written review and photo. The person keeps the place in their saves. The report will be resolved.'
+                                : `This will permanently delete the reported ${targetType}. The report will be auto-resolved.`}
                         </DialogDescription>
                     </DialogHeader>
                     <div className="py-4">
@@ -378,7 +391,9 @@ export function ReportActions({
                             disabled={deleteLoading}
                             variant="destructive"
                         >
-                            {deleteLoading ? 'Deleting...' : 'Delete Content'}
+                            {deleteLoading
+                                ? (isSpotReview ? 'Removing...' : 'Deleting...')
+                                : (isSpotReview ? 'Remove Review' : 'Delete Content')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

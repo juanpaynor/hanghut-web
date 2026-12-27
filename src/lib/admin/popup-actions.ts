@@ -1,5 +1,7 @@
 'use server'
 
+import { requireAdminRole, ADMINS } from '@/lib/admin/require-admin'
+
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 
@@ -42,6 +44,9 @@ export type AdminPopupInput = Partial<
  * so the admin list reads top-to-bottom as the sequence a user will actually see.
  */
 export async function getAdminPopups() {
+    const gate = await requireAdminRole(ADMINS)
+    if ('error' in gate) return { success: false, popups: [] as AdminPopup[], error: gate.error }
+
     const supabase = await createClient()
 
     const { data, error } = await supabase
@@ -97,6 +102,9 @@ function toRow(input: AdminPopupInput) {
  * per popup; ordering is `priority`, and the app caps at 3 per launch.
  */
 export async function createAdminPopup(popupData: AdminPopupInput) {
+    const gate = await requireAdminRole(ADMINS)
+    if ('error' in gate) return { success: false, error: gate.error }
+
     const supabase = await createClient()
 
     const { data, error } = await supabase
@@ -115,6 +123,9 @@ export async function createAdminPopup(popupData: AdminPopupInput) {
 }
 
 export async function updateAdminPopup(id: string, popupData: AdminPopupInput) {
+    const gate = await requireAdminRole(ADMINS)
+    if ('error' in gate) return { success: false, error: gate.error }
+
     const supabase = await createClient()
 
     const { data, error } = await supabase
@@ -134,6 +145,9 @@ export async function updateAdminPopup(id: string, popupData: AdminPopupInput) {
 }
 
 export async function deleteAdminPopup(id: string) {
+    const gate = await requireAdminRole(ADMINS)
+    if ('error' in gate) return { success: false, error: gate.error }
+
     const supabase = await createClient()
 
     const { error } = await supabase
@@ -152,6 +166,9 @@ export async function deleteAdminPopup(id: string) {
 
 /** Independent per popup — see the note on createAdminPopup. */
 export async function togglePopupActive(id: string, targetState: boolean) {
+    const gate = await requireAdminRole(ADMINS)
+    if ('error' in gate) return { success: false, error: gate.error }
+
     const supabase = await createClient()
 
     const { error } = await supabase

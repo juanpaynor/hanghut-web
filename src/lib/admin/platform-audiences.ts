@@ -15,7 +15,6 @@ export type PlatformAudience =
     | 'everyone'
     | 'event_buyers'
     | 'lapsed_buyers'
-    | 'app_waitlist'
 
 export interface AudienceOption {
     value: PlatformAudience
@@ -38,5 +37,4 @@ export const PLATFORM_AUDIENCES: AudienceOption[] = [
     { value: 'everyone', label: 'Everyone we know', description: 'Buyers and account holders combined, de-duplicated.' },
     { value: 'event_buyers', label: 'Buyers of one event', description: 'People who bought a ticket to a specific event.', needsEvent: true },
     { value: 'lapsed_buyers', label: 'Lapsed buyers', description: 'Bought before, but nothing recently.', needsDays: true },
-    { value: 'app_waitlist', label: 'App waitlist', description: 'People waiting for the mobile app.' },
 ]

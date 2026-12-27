@@ -3,7 +3,7 @@
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { cn } from '@/lib/utils'
-import { LayoutDashboard, Users, UsersRound, Shield, ScrollText, Ticket, LogOut, MapPin, AlertTriangle, Briefcase, CalendarDays, Wallet, Sparkles, Mail, Megaphone, Smartphone, Bell, Armchair, Receipt, Link2, Headset, Send } from 'lucide-react'
+import { LayoutDashboard, Users, UsersRound, Shield, ScrollText, Ticket, LogOut, MapPin, AlertTriangle, Briefcase, CalendarDays, Wallet, Sparkles, Megaphone, Bell, Armchair, Receipt, Link2, Headset, Send } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
@@ -26,9 +26,7 @@ const NAV_PERMISSIONS: Record<string, AdminRole[]> = {
     '/admin/tickets':     ['super_admin', 'admin', 'support'],
     '/admin/audit':       ['super_admin', 'admin', 'finance_admin'],
     '/admin/marketing':   ['super_admin', 'admin'],
-    '/admin/waitlist':    ['super_admin', 'admin'],
     '/admin/popups':      ['super_admin', 'admin'],
-    '/admin/releases':    ['super_admin', 'admin'],
     '/admin/broadcasts':  ['super_admin', 'admin'],
     '/admin/referrals':   ['super_admin', 'admin'],
     '/admin/team':        ['super_admin'],
@@ -109,19 +107,9 @@ const navItems = [
         icon: Send,
     },
     {
-        title: 'Waitlist',
-        href: '/admin/waitlist',
-        icon: Mail,
-    },
-    {
         title: 'App Popups',
         href: '/admin/popups',
         icon: Megaphone,
-    },
-    {
-        title: 'App Releases',
-        href: '/admin/releases',
-        icon: Smartphone,
     },
     {
         title: 'Push Broadcasts',

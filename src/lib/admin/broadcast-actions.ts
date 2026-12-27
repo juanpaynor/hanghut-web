@@ -1,5 +1,7 @@
 'use server'
 
+import { requireAdminRole, ADMINS } from '@/lib/admin/require-admin'
+
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
@@ -22,6 +24,9 @@ export interface PushBroadcast {
 }
 
 export async function getBroadcasts(page = 1, pageSize = 20): Promise<{ broadcasts: PushBroadcast[], total: number }> {
+    const gate = await requireAdminRole(ADMINS)
+    if ('error' in gate) return { broadcasts: [], total: 0 }
+
     const adminClient = createAdminClient()
 
     const from = (page - 1) * pageSize
@@ -48,6 +53,9 @@ export async function createBroadcast(payload: {
     data_payload?: Record<string, any>
     target_segment: string
 }): Promise<{ success: boolean, id?: string, error?: string }> {
+    const gate = await requireAdminRole(ADMINS)
+    if ('error' in gate) return { success: false, error: gate.error }
+
     const supabase = await createClient()
     const adminClient = createAdminClient()
 
@@ -98,6 +106,9 @@ export async function createBroadcast(payload: {
 }
 
 export async function getBroadcastStatus(id: string): Promise<PushBroadcast | null> {
+    const gate = await requireAdminRole(ADMINS)
+    if ('error' in gate) return null
+
     const adminClient = createAdminClient()
 
     const { data, error } = await adminClient
@@ -111,6 +122,9 @@ export async function getBroadcastStatus(id: string): Promise<PushBroadcast | nu
 }
 
 export async function retryBroadcast(id: string): Promise<{ success: boolean, error?: string }> {
+    const gate = await requireAdminRole(ADMINS)
+    if ('error' in gate) return { success: false, error: gate.error }
+
     const supabase = await createClient()
     const adminClient = createAdminClient()
 

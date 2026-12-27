@@ -34,15 +34,23 @@ export const metadata: Metadata = {
 }
 
 const REF_RE = /^[A-Za-z0-9_-]{1,64}$/
+const SPOT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export default async function AppLinkPage({
     searchParams,
 }: {
-    searchParams: Promise<{ ref?: string | string[] }>
+    searchParams: Promise<{ ref?: string | string[]; spot?: string | string[] }>
 }) {
     const h = await headers()
     const ua = h.get('user-agent')
     const sp = await searchParams
+
+    // Rescue spot links the app minted before /spots existed (#425): it sent
+    // hanghut.com/download?spot=<uuid>, which next.config 308s to /app?spot=<uuid>.
+    // Send those to the spot's own page. Only a well-formed uuid; anything else
+    // falls through to the normal download page.
+    const rawSpot = Array.isArray(sp.spot) ? sp.spot[0] : sp.spot
+    if (rawSpot && SPOT_ID_RE.test(rawSpot)) redirect(`/spots/${rawSpot.toLowerCase()}`)
     const rawRef = Array.isArray(sp.ref) ? sp.ref[0] : sp.ref
     const ref = rawRef && REF_RE.test(rawRef) ? rawRef : null
     const platform = platformFromUserAgent(ua)

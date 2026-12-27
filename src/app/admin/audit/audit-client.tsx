@@ -84,6 +84,8 @@ export function AuditClient({
             reset_password: 'bg-blue-500/10 text-blue-500',
             delete: 'bg-gray-500/10 text-gray-500',
             change_email: 'bg-purple-500/10 text-purple-500',
+            remove_spot_review: 'bg-orange-500/10 text-orange-500',
+            warn: 'bg-yellow-500/10 text-yellow-600',
         }
 
         const style = styles[type as keyof typeof styles] || styles.ban
@@ -111,6 +113,7 @@ export function AuditClient({
                         <SelectItem value="reset_password">Reset Password</SelectItem>
                         <SelectItem value="delete">Delete Account</SelectItem>
                         <SelectItem value="change_email">Change Email</SelectItem>
+                        <SelectItem value="remove_spot_review">Remove Spot Review</SelectItem>
                     </SelectContent>
                 </Select>
                 <div className="ml-auto text-sm text-muted-foreground">

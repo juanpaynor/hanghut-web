@@ -1,5 +1,7 @@
 'use server'
 
+import { requireAdminRole, ANY_ADMIN } from '@/lib/admin/require-admin'
+
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
@@ -9,6 +11,9 @@ import { revalidatePath } from 'next/cache'
  * Also triggers XenPlatform sub-account creation and KYC submission.
  */
 export async function approvePartner(partnerId: string) {
+    const gate = await requireAdminRole(ANY_ADMIN)
+    if ('error' in gate) throw new Error(gate.error)
+
     const supabase = await createClient()
 
     // Step 1: Approve the partner
@@ -70,6 +75,9 @@ export async function approvePartner(partnerId: string) {
  * Reject a partner application
  */
 export async function rejectPartner(partnerId: string, reason: string) {
+    const gate = await requireAdminRole(ANY_ADMIN)
+    if ('error' in gate) throw new Error(gate.error)
+
     const supabase = await createClient()
 
     const { error } = await supabase
@@ -92,6 +100,9 @@ export async function rejectPartner(partnerId: string, reason: string) {
  * Suspend an approved partner
  */
 export async function suspendPartner(partnerId: string, reason: string) {
+    const gate = await requireAdminRole(ANY_ADMIN)
+    if ('error' in gate) throw new Error(gate.error)
+
     const supabase = await createClient()
 
     const { error } = await supabase
@@ -115,6 +126,9 @@ export async function suspendPartner(partnerId: string, reason: string) {
  * Reactivate a suspended partner
  */
 export async function reactivatePartner(partnerId: string) {
+    const gate = await requireAdminRole(ANY_ADMIN)
+    if ('error' in gate) throw new Error(gate.error)
+
     const supabase = await createClient()
 
     const { error } = await supabase
@@ -145,6 +159,9 @@ export async function setCustomPricing(
     passPercentageToCustomer: boolean = false,
     fixedFeePerTicket: number = 15.00
 ) {
+    const gate = await requireAdminRole(ANY_ADMIN)
+    if ('error' in gate) throw new Error(gate.error)
+
     const supabase = await createClient()
 
     const { error } = await supabase
@@ -205,6 +222,9 @@ export async function setCustomPricing(
  * Also creates a Xendit split rule for the standard 4% tier.
  */
 export async function resetToStandardPricing(partnerId: string) {
+    const gate = await requireAdminRole(ANY_ADMIN)
+    if ('error' in gate) throw new Error(gate.error)
+
     const supabase = await createClient()
 
     const { error } = await supabase
@@ -276,6 +296,9 @@ export type XenditStatusReport = {
 export async function getXenditAccountStatus(
     partnerId: string
 ): Promise<{ report?: XenditStatusReport; error?: string }> {
+    const gate = await requireAdminRole(ANY_ADMIN)
+    if ('error' in gate) return { error: gate.error }
+
     const supabase = await createClient()
 
     const { data, error } = await supabase.functions.invoke('xendit-account-status', {
@@ -541,6 +564,9 @@ export async function updatePartnerKycDetails(
 export async function createPartnerXenditSubaccount(
     partnerId: string
 ): Promise<{ success?: boolean; message?: string; xenditAccountId?: string; error?: string }> {
+    const gate = await requireAdminRole(ANY_ADMIN)
+    if ('error' in gate) return { error: gate.error }
+
     const supabase = await createClient()
 
     const { data, error } = await supabase.functions.invoke('create-xendit-subaccount', {
@@ -578,6 +604,9 @@ export async function createPartnerXenditSubaccount(
 export async function submitPartnerKycToXendit(
     partnerId: string
 ): Promise<{ success?: boolean; message?: string; error?: string }> {
+    const gate = await requireAdminRole(ANY_ADMIN)
+    if ('error' in gate) return { error: gate.error }
+
     const supabase = await createClient()
 
     const { data, error } = await supabase.functions.invoke('submit-xendit-kyc', {
@@ -601,6 +630,9 @@ export async function submitPartnerKycToXendit(
  * Set partner capabilities (organizer, experience_host, or both)
  */
 export async function setPartnerCapabilities(partnerId: string, capabilities: string[]) {
+    const gate = await requireAdminRole(ANY_ADMIN)
+    if ('error' in gate) throw new Error(gate.error)
+
     const supabase = await createClient()
 
     const { error } = await supabase
@@ -626,6 +658,9 @@ export async function setPartnerCapabilities(partnerId: string, capabilities: st
  * them had it. `auto_approve_payouts` is now vestigial; do not reintroduce it.
  */
 export async function setAutoApprovePayouts(partnerId: string, autoApprove: boolean) {
+    const gate = await requireAdminRole(ANY_ADMIN)
+    if ('error' in gate) throw new Error(gate.error)
+
     const supabase = await createClient()
 
     const { error } = await supabase
@@ -646,6 +681,9 @@ export async function setAutoApprovePayouts(partnerId: string, autoApprove: bool
 // Feature-gate the subscription/membership product per partner while recurring
 // billing is finalized. New partners default OFF; admins flip this on per org.
 export async function setSubscriptionsEnabled(partnerId: string, enabled: boolean) {
+    const gate = await requireAdminRole(ANY_ADMIN)
+    if ('error' in gate) throw new Error(gate.error)
+
     const supabase = await createClient()
 
     const { error } = await supabase
@@ -680,6 +718,9 @@ export async function setPartnerWalletMode(
     useMainWallet: boolean,
     force = false
 ): Promise<{ success: true } | { success: false; reason: string }> {
+    const gate = await requireAdminRole(ANY_ADMIN)
+    if ('error' in gate) throw new Error(gate.error)
+
     const supabase = await createClient()
 
     const { data: partner, error: readError } = await supabase
@@ -715,6 +756,9 @@ export async function setPartnerWalletMode(
 }
 
 export async function setMerchEnabled(partnerId: string, enabled: boolean) {
+    const gate = await requireAdminRole(ANY_ADMIN)
+    if ('error' in gate) throw new Error(gate.error)
+
     const supabase = await createClient()
 
     const { error } = await supabase

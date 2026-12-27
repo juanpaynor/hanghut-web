@@ -27,6 +27,10 @@ import { NextResponse } from 'next/server'
  * non-public. Shipped as live breakage, not a feature: the app has been minting
  * these links since August and every one returned 404.
  *
+ * v5 (#425): added /spots/*, now that src/app/spots/[id] exists. It renders only
+ * what get_public_spot returns and 404s on NULL (unknown id, or a hand-made place
+ * with no Google listing, which could be someone's home).
+ *
  * Nothing is currently unclaimed on purpose.
  *
  * NOTE: this file governs iOS only. Android has no path scoping — assetlinks.json
@@ -47,6 +51,7 @@ const AASA = {
                     { '/': '/experiences/*', comment: 'Experience detail pages' },
                     { '/': '/posts/*', comment: 'Shared post pages (public, non-story only)' },
                     { '/': '/hangouts/*', comment: 'Shared hangout pages (public only; experiences redirect)' },
+                    { '/': '/spots/*', comment: 'Shared spot pages (get_public_spot is the privacy gate)' },
                 ],
             },
         ],

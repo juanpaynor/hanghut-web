@@ -1,5 +1,7 @@
 'use server'
 
+import { requireAdminRole, SUPPORT_STAFF } from '@/lib/admin/require-admin'
+
 import { createAdminClient } from '@/lib/supabase/admin'
 
 /**
@@ -22,6 +24,9 @@ import { createAdminClient } from '@/lib/supabase/admin'
  * "send arbitrary text from HangHut to arbitrary address" primitive.
  */
 export async function notifyAppealDecision(ticketId: string): Promise<void> {
+    const gate = await requireAdminRole(SUPPORT_STAFF)
+    if ('error' in gate) return
+
     try {
         const admin = createAdminClient()
         const { error } = await admin.functions.invoke('send-support-notification', {

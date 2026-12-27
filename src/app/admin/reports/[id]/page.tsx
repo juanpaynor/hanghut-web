@@ -12,7 +12,49 @@ import { Button } from '@/components/ui/button'
 import { ArrowLeft, User } from 'lucide-react'
 import Image from 'next/image'
 import { getReportById } from '@/lib/supabase/queries'
-import { MessageSquare, FileText, MapPin, ExternalLink } from 'lucide-react'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { MessageSquare, FileText, MapPin, ExternalLink, Star } from 'lucide-react'
+
+/**
+ * Spots reviews are reported as target_type 'other' (the reports CHECK has no
+ * 'spot' value) with metadata.kind = 'spot_review' and target_id =
+ * spot_saves.id. See team_comms #420. A review is the rating, note and photo
+ * on one person's save of a place.
+ *
+ * Read with the admin client: this page is already behind the admin layout,
+ * and spot_saves RLS is written for the app's users, not for staff.
+ */
+function isSpotReview(report: { target_type: string; metadata: unknown }) {
+    return (
+        report.target_type === 'other' &&
+        !!report.metadata &&
+        typeof report.metadata === 'object' &&
+        (report.metadata as Record<string, unknown>).kind === 'spot_review'
+    )
+}
+
+async function getSpotReview(saveId: string) {
+    const admin = createAdminClient()
+    const { data: save } = await admin
+        .from('spot_saves')
+        .select('id, user_id, status, rating, note, photo_url, updated_at, spot:spots(id, name, city, address)')
+        .eq('id', saveId)
+        .maybeSingle()
+    if (!save) return { content: null, reviewer: null }
+    const { data: reviewer } = await admin
+        .from('users')
+        .select('id, display_name, trust_score, user_photos(photo_url)')
+        .eq('id', save.user_id)
+        .maybeSingle()
+    // Other open reports on the same review: the app auto-hides it at 3.
+    const { count: openReports } = await admin
+        .from('reports')
+        .select('id', { count: 'exact', head: true })
+        .eq('target_type', 'other')
+        .eq('target_id', saveId)
+        .in('status', ['pending', 'reviewed'])
+    return { content: { ...save, open_reports: openReports ?? 0 } as Record<string, any>, reviewer }
+}
 
 async function getAdminId() {
     const supabase = await createClient()
@@ -82,6 +124,7 @@ function ReportedContentCard({
         post: <FileText className="h-4 w-4" />,
         table: <MapPin className="h-4 w-4" />,
         app: <ExternalLink className="h-4 w-4" />,
+        spot_review: <Star className="h-4 w-4" />,
     }
 
     const typeLabels: Record<string, string> = {
@@ -89,6 +132,7 @@ function ReportedContentCard({
         post: 'Reported Post',
         table: 'Reported Hangout / Venue',
         app: 'App-Level Report',
+        spot_review: 'Reported Spot Review',
     }
 
     return (
@@ -164,6 +208,58 @@ function ReportedContentCard({
                                     <p className="text-foreground">{content.vibe_tag}</p>
                                 </div>
                             )}
+                        </div>
+                    </div>
+                ) : targetType === 'spot_review' ? (
+                    <div className="space-y-3">
+                        <div className="p-4 rounded-lg bg-muted/50 border border-border space-y-2">
+                            <p className="text-foreground font-semibold">
+                                {content.spot?.name ?? 'Unknown place'}
+                                {content.spot?.city && (
+                                    <span className="font-normal text-muted-foreground"> · {content.spot.city}</span>
+                                )}
+                            </p>
+                            {content.rating != null && (
+                                <p className="flex items-center gap-0.5" aria-label={`${content.rating} out of 5 stars`}>
+                                    {Array.from({ length: 5 }).map((_, i) => (
+                                        <Star
+                                            key={i}
+                                            className={`h-4 w-4 ${i < content.rating ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground/40'}`}
+                                        />
+                                    ))}
+                                </p>
+                            )}
+                            {content.note ? (
+                                <p className="text-foreground whitespace-pre-wrap">{content.note}</p>
+                            ) : (
+                                <p className="text-muted-foreground italic text-sm">No written review.</p>
+                            )}
+                            {content.photo_url && (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={content.photo_url} alt="Review photo" className="mt-2 h-40 w-40 object-cover rounded-lg border border-border" />
+                            )}
+                            {content.rating == null && !content.note && !content.photo_url && (
+                                <p className="text-muted-foreground italic text-sm">
+                                    This review has already been removed. The person still has the place saved.
+                                </p>
+                            )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 text-sm">
+                            <div>
+                                <p className="text-xs text-muted-foreground">Open reports on this review</p>
+                                <p className="text-foreground">
+                                    {content.open_reports}
+                                    {content.open_reports >= 3 && (
+                                        <span className="text-muted-foreground"> (hidden in the app until fewer than 3 are open)</span>
+                                    )}
+                                </p>
+                            </div>
+                            <div>
+                                <p className="text-xs text-muted-foreground">Last edited</p>
+                                <p className="text-foreground">
+                                    {content.updated_at ? format(new Date(content.updated_at), 'MMM d, yyyy') : '—'}
+                                </p>
+                            </div>
                         </div>
                     </div>
                 ) : targetType === 'table' ? (
@@ -245,14 +341,21 @@ async function ReportDetailsContent({ id }: { id: string }) {
         notFound()
     }
 
+    // Spot reviews arrive as 'other'; give them a real content card and a
+    // real reported person so Warn / Ban / Remove all work.
+    const spot = isSpotReview(report)
+    const spotReview = spot ? await getSpotReview(report.target_id) : null
+    const contentType = spot ? 'spot_review' : report.target_type
+    const reportedPerson = spot ? spotReview?.reviewer ?? null : report.reported
+
     return (
         <div className="space-y-6">
             {/* Reported Content Preview */}
             {report.target_type !== 'user' && (
                 <ReportedContentCard
-                    targetType={report.target_type}
+                    targetType={contentType}
                     targetId={report.target_id}
-                    content={report.reportedContent}
+                    content={spot ? spotReview?.content ?? null : report.reportedContent}
                 />
             )}
 
@@ -266,6 +369,7 @@ async function ReportDetailsContent({ id }: { id: string }) {
                         reportCount={report.reportedUserReportCount}
                     />
                 )}
+                {spot && <UserProfileCard user={reportedPerson} label="Review written by" />}
             </div>
 
             {/* Report Details */}
@@ -317,8 +421,8 @@ async function ReportDetailsContent({ id }: { id: string }) {
             <ReportActions
                 reportId={id}
                 currentStatus={report.status}
-                reportedUserId={report.target_type === 'user' ? report.target_id : report.reported?.id || null}
-                targetType={report.target_type}
+                reportedUserId={report.target_type === 'user' ? report.target_id : reportedPerson?.id || null}
+                targetType={contentType}
                 targetId={report.target_id}
                 adminId={adminId}
             />

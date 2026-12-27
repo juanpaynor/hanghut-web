@@ -111,7 +111,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
         : `${name} is hosting on HangHut. Get the app to join.`
 
     return {
-        title: `${row.title} · HangHut`,
+        title: row.title, // the root layout template appends " | HangHut"
         description,
         // Someone's gathering is for link recipients, not search engines.
         robots: { index: false, follow: false },
