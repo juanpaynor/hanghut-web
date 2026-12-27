@@ -1604,13 +1604,16 @@ export function AttendeeManager({ eventId, initialAttendees, initialTotal, event
                                 {emailLog.map((m, i) => (
                                     <li key={`${m.resend_id ?? 'none'}-${i}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3 text-sm">
                                         <Badge
-                                            variant={m.status === 'bounced' ? 'destructive' : 'secondary'}
+                                            variant={m.status === 'bounced' ? 'destructive' : m.status === 'skipped' ? 'outline' : 'secondary'}
                                             className="capitalize"
                                         >
                                             {m.status ?? 'unknown'}
                                         </Badge>
                                         <span className="min-w-0 flex-1 truncate">
                                             {m.subject ?? 'Your tickets'}
+                                            {m.source === 'feedback' && (
+                                                <span className="ml-2 text-xs text-muted-foreground">Feedback request</span>
+                                            )}
                                         </span>
                                         <span className="text-xs text-muted-foreground">
                                             {format(new Date(m.occurred_at), 'MMM d, h:mm a')}

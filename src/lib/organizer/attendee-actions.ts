@@ -787,8 +787,13 @@ export interface OrderEmail {
     status: string | null
     subject: string | null
     occurred_at: string
-    /** 'ledger' = recorded at send time. 'webhook' = reconstructed from a bounce. */
-    source: 'ledger' | 'webhook'
+    /**
+     * 'ledger' = recorded at send time. 'webhook' = reconstructed from a bounce.
+     * 'feedback' = a "How was <event>?" email, from event_feedback. No resend_id,
+     * so it has no View button (and rebuilding the body would expose the
+     * buyer's private rating link to the organizer).
+     */
+    source: 'ledger' | 'webhook' | 'feedback'
 }
 
 export async function getOrderEmailLog(intentId: string): Promise<OrderEmail[]> {
