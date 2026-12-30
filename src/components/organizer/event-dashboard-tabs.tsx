@@ -21,7 +21,8 @@ import { SeatMapTab } from '@/components/organizer/seat-map-tab'
 import { AnalyticsTabLazy } from '@/components/organizer/analytics-tab-lazy'
 import { EventShareTab } from '@/components/organizer/event-share-tab'
 import { EventFeedbackTab } from '@/components/organizer/event-feedback-tab'
-import { AlertTriangle, FileText, Ticket, Users, LayoutDashboard, Palette, Armchair, ExternalLink, ClipboardList, UserCheck, Mail, BarChart2, Share2, Star } from 'lucide-react'
+import { EventDistributionTab } from '@/components/organizer/event-distribution-tab'
+import { AlertTriangle, FileText, Ticket, Users, LayoutDashboard, Palette, Armchair, ExternalLink, ClipboardList, UserCheck, Mail, BarChart2, Share2, Star, Printer } from 'lucide-react'
 import { EventInvitesManager } from '@/components/organizer/event-invites-manager'
 import { Attendee } from '@/lib/organizer/attendee-actions'
 import { PromoCode } from '@/lib/organizer/promo-actions'
@@ -33,6 +34,8 @@ import { formatInManila } from '@/lib/datetime'
 import type { EventEarnings } from '@/lib/organizer/event-earnings'
 
 interface EventDashboardTabsProps {
+    /** Paper tickets are switched on for this event (distribution_events row). */
+    distributionEnabled?: boolean
     partnerId: string
     commissionRate: number
     event: any
@@ -105,6 +108,7 @@ export function EventDashboardTabs({
     statusLinks = [],
     canCreateStatusLinks = false,
     baseUrl = '',
+    distributionEnabled = false,
 }: EventDashboardTabsProps) {
     // Registrations exist for ANY event with questions (auto-approve just skips
     // the review step), not only approval-gated ones. Gating the tab on
@@ -146,6 +150,7 @@ export function EventDashboardTabs({
         ...(usesSeatMap ? ['seatmap'] : []),
         // External events sell elsewhere, so there is nobody of ours to ask.
         ...(!event.is_external ? ['feedback'] : []),
+        ...(distributionEnabled ? ['distribution'] : []),
     ])
     const requested = searchParams.get('tab')
     const [activeTab, setActiveTab] = useState(
@@ -262,6 +267,12 @@ export function EventDashboardTabs({
                     <TabsTrigger value="feedback" className="flex items-center gap-2">
                         <Star className="h-4 w-4" />
                         Feedback
+                    </TabsTrigger>
+                )}
+                {distributionEnabled && (
+                    <TabsTrigger value="distribution" className="flex items-center gap-2">
+                        <Printer className="h-4 w-4" />
+                        Paper tickets
                     </TabsTrigger>
                 )}
             </TabsList>
@@ -411,6 +422,12 @@ export function EventDashboardTabs({
                 <TabsContent value="feedback" className="mt-6 animate-in fade-in-50 duration-300">
                     {/* Mounted only when opened, so it fetches nothing until then. */}
                     {activeTab === 'feedback' && <EventFeedbackTab eventId={event.id} eventTitle={event.title} />}
+                </TabsContent>
+            )}
+
+            {distributionEnabled && (
+                <TabsContent value="distribution" className="mt-6 animate-in fade-in-50 duration-300">
+                    {activeTab === 'distribution' && <EventDistributionTab eventId={event.id} />}
                 </TabsContent>
             )}
 

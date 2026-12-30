@@ -158,6 +158,16 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
     // event_invites policy admits the partner OWNER only, so a team manager
     // would read 0 and be told their full guest list is empty. Ownership of
     // this event was already established by the organizer_id read above.
+    // Paper tickets: only events on the pilot list get the tab. Admin client
+    // because distribution_events has no grants for signed-in users (every read
+    // goes through the dist_* functions, which check the role themselves).
+    // Ownership of this event was already established above.
+    const { data: distRow } = await createAdminClient()
+        .from('distribution_events')
+        .select('status')
+        .eq('event_id', id)
+        .maybeSingle()
+
     const inviteCountQuery = event.invite_only
         ? createAdminClient()
             .from('event_invites')
@@ -250,6 +260,7 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
                 statusLinks={statusLinks}
                 canCreateStatusLinks={canCreateStatusLinks}
                 baseUrl={baseUrl}
+                distributionEnabled={!!distRow}
                 partnerId={partner.id}
                 commissionRate={commissionRate}
                 event={{ ...event, online_url: onlineAccess?.join_url ?? null }}

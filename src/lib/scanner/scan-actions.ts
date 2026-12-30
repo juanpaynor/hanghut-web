@@ -8,8 +8,18 @@ export type ScanResult =
     | { success: true, ticket: any, message: string }
     | { success: false, message: string, details?: string, ticket?: any }
 
+/** A scanned code IS a ticket (paper codes especially), so logs only ever get a stub. */
+function maskCode(code: string) {
+    const c = String(code ?? '')
+    return c.length <= 8 ? `[${c.length} chars]` : `${c.slice(0, 5)}…[${c.length} chars]`
+}
+
 export async function processScan(code: string, eventId?: string): Promise<ScanResult> {
-    console.log('[Scan] START - Code:', code, 'EventId:', eventId)
+    console.log('[Scan] START - Code:', maskCode(code), 'EventId:', eventId)
+    // Paper tickets (HHP1-…) are only ever judged by scan_ticket. The legacy
+    // fallback below knows nothing about asleep / voided paper, so it must
+    // never be the one to answer for them.
+    const isPaper = String(code ?? '').trim().toUpperCase().startsWith('HHP1-')
 
     const supabase = await createClient()
 
@@ -57,12 +67,20 @@ export async function processScan(code: string, eventId?: string): Promise<ScanR
                 details: (rpcError.message || '').replace(/^WRONG_NIGHT:\s*/, '')
                     .replace(/^this ticket/, 'This ticket'),
             }
+        } else if (rpcError?.code === 'P0015') {
+            return { success: false, message: 'Paper ticket', details: 'Scan the QR code on the paper ticket itself.' }
+        } else if (isPaper) {
+            console.warn('[Scan] RPC failed on a paper code:', rpcError?.code)
+            return { success: false, message: 'Scanner unavailable', details: 'Could not check this paper ticket. Try again in a moment.' }
         } else {
             console.warn('[Scan] RPC Failed or Returned Null:', rpcError)
             // If RPC doesn't exist or fails unexpectedly, fall back to legacy
         }
     } catch (err) {
         console.error('[Scan] RPC Exception:', err)
+        if (isPaper) {
+            return { success: false, message: 'Scanner unavailable', details: 'Could not check this paper ticket. Try again in a moment.' }
+        }
         // Fallback
     }
 

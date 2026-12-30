@@ -46,6 +46,7 @@ const peso = (n: number) =>
  */
 export function DoorTill({
     eventId, eventTitle, basePrice, tiers, ticketsLeft, sections = [], initialSales, initialSummary,
+    paperEnabled = false,
 }: {
     eventId: string
     eventTitle: string
@@ -56,6 +57,8 @@ export function DoorTill({
     sections?: { id: string; label: string; available: number }[]
     initialSales: DoorSale[]
     initialSummary: DoorSummaryRow[]
+    /** Printed paper tickets are on for this event: show the sell-mode link. */
+    paperEnabled?: boolean
 }) {
     const { toast } = useToast()
     const [pending, startTransition] = useTransition()
@@ -227,6 +230,14 @@ export function DoorTill({
                         className="shrink-0 rounded-md border border-border px-3 py-1.5 text-sm font-medium hover:bg-accent"
                     >
                         Check-in
+                    </Link>
+                )}
+                {paperEnabled && (
+                    <Link
+                        href={`/box-office/${eventId}/paper`}
+                        className="shrink-0 rounded-md border border-amber-400 bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-900 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-100"
+                    >
+                        Paper tickets
                     </Link>
                 )}
                 <Link

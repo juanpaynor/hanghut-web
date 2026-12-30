@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect, notFound } from 'next/navigation'
 import { DoorTill } from '@/components/box-office/door-till'
 import { getDoorSales, getDoorSummary } from '@/lib/box-office/actions'
@@ -53,7 +54,7 @@ export default async function BoxOfficeTillPage({ params }: { params: Promise<{ 
     const [{ data: tiers }, { count: availableCount }, sales, summary] = await Promise.all([
         supabase
             .from('ticket_tiers')
-            .select('id, name, price, quantity_total, quantity_sold')
+            .select('id, name, price, quantity_total, quantity_sold, quantity_allocated')
             .eq('event_id', id)
             .eq('is_active', true)
             .order('sort_order', { ascending: true }),
@@ -66,6 +67,12 @@ export default async function BoxOfficeTillPage({ params }: { params: Promise<{ 
         getDoorSummary(id),
     ])
 
+    // Paper tickets on? (no table grant for signed-in users, hence admin; the
+    // seller's right to sell was checked by can_sell_at_door above, and the
+    // sell page re-checks with the stricter paper rule).
+    const { data: distRow } = await createAdminClient()
+        .from('distribution_events').select('status').eq('event_id', id).maybeSingle()
+
     // No page chrome and no width cap: the till owns the whole viewport so it can
     // lay itself out without scrolling. Its own header carries the back link.
     return (
@@ -77,12 +84,14 @@ export default async function BoxOfficeTillPage({ params }: { params: Promise<{ 
                 id: t.id,
                 name: t.name,
                 price: Number(t.price) || 0,
-                available: Math.max(0, (t.quantity_total ?? 0) - (t.quantity_sold ?? 0)),
+                // Spots held for printed paper tickets are not for sale here.
+                available: Math.max(0, (t.quantity_total ?? 0) - (t.quantity_sold ?? 0) - ((t as any).quantity_allocated ?? 0)),
             }))}
             ticketsLeft={availableCount ?? 0}
             sections={sections}
             initialSales={sales}
             initialSummary={summary}
+            paperEnabled={!!distRow}
         />
     )
 }

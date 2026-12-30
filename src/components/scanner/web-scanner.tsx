@@ -114,7 +114,7 @@ export function WebScanner({ events }: WebScannerProps) {
 
             if (e.key === 'Enter') {
                 if (bufferRef.current.length > 5) { // QR codes are usually UUIDs (36 chars) or Signed strings
-                    console.log('Bluetooth Scan Detected:', bufferRef.current)
+                    console.log('Bluetooth Scan Detected:', `[${bufferRef.current.length} chars]`)
 
                     // Force unlock for bluetooth rapid scanning
                     isResultDisplayedRef.current = false
