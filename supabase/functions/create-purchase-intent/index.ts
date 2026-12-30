@@ -1063,6 +1063,71 @@ serve(async (req) => {
                     }), { status: 400, headers: corsHeaders })
                 }
 
+                // USAGE LIMIT. Never enforced here before v140: usage_limit was only
+                // checked by the PREVIEWS (web validatePromoCode, the app, and now
+                // preview_promo_code), so anyone posting straight to this endpoint
+                // could use a "max 10" code an 11th time. 0 of 65 limited codes were
+                // over their limit when this was added, so nothing real is refused.
+                //
+                // Counts: finished orders (usage_count, kept exact by the
+                // trigger_update_promo_usage_count trigger) + OTHER buyers' checkouts
+                // still inside their payment window. Holds matter because the 15-min
+                // payment window is exactly when two people race for the last use.
+                //
+                // The buyer's OWN unfinished tries are NOT counted: 11 codes are
+                // single-use (personal codes like CHROMEVIP<NAME>), and a buyer whose
+                // payment page failed must be able to retry at once, not be locked
+                // out of their own code for 15 minutes.
+                //
+                // Not airtight: two requests landing in the same instant for the last
+                // use can both pass (no lock spans the HTTP call). Closing that needs
+                // a database-side lock; this closes the direct-post hole and the
+                // slow-payer race, which are the real ones.
+                //
+                // usage_limit 0 / null = unlimited (same as every preview).
+                const usageLimit = Number(promo.usage_limit) || 0
+                if (usageLimit > 0) {
+                    const used = Number(promo.usage_count) || 0
+                    let othersHolding = 0
+                    if (used < usageLimit) {
+                        const buyerEmail = String(guest_details?.email ?? user?.email ?? '').trim().toLowerCase()
+                        const { data: holds, error: holdsError } = await supabaseClient
+                            .from('purchase_intents')
+                            .select('user_id, guest_email')
+                            .eq('promo_code_id', promo.id)
+                            .eq('status', 'pending')
+                            .or(`expires_at.is.null,expires_at.gt.${now.toISOString()}`)
+                            .limit(1000)
+                        if (holdsError) {
+                            // Fail OPEN on the holds half only: the finished-orders
+                            // half above still applies, and a lookup hiccup must not
+                            // refuse a legitimate discount.
+                            console.error('[promo] hold count failed:', holdsError.message)
+                        } else {
+                            othersHolding = (holds ?? []).filter((h: { user_id: string | null; guest_email: string | null }) => {
+                                const mine = (user?.id && h.user_id === user.id)
+                                    || (buyerEmail && String(h.guest_email ?? '').trim().toLowerCase() === buyerEmail)
+                                return !mine
+                            }).length
+                        }
+                    }
+                    if (used >= usageLimit) {
+                        return new Response(JSON.stringify({
+                            success: false,
+                            error: { code: 'PROMO_USED_UP', message: 'This promo code has been fully used.' },
+                        }), { status: 400, headers: corsHeaders })
+                    }
+                    if (used + othersHolding >= usageLimit) {
+                        return new Response(JSON.stringify({
+                            success: false,
+                            error: {
+                                code: 'PROMO_USED_UP',
+                                message: 'The last use of this promo code is in someone else\'s checkout right now. If they don\'t pay, it frees up within 15 minutes.',
+                            },
+                        }), { status: 400, headers: corsHeaders })
+                    }
+                }
+
                 // TIER SCOPE. NULL / non-array / empty array all mean "every tier",
                 // which is what every pre-existing code reads, so they are unchanged.
                 //

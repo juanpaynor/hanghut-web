@@ -256,99 +256,65 @@ export async function deletePromoCode(codeId: string, eventId: string) {
 /**
  * Buyer-facing preview of a code, before they pay.
  *
- * This MIRRORS the gate in create-purchase-intent and is not the gate itself --
- * it runs with the caller's own client and anything it decides can be skipped by
- * posting straight to the edge function. Every refusal here must exist there
- * too; the point of this function is to tell someone the code is wrong while
- * they can still do something about it.
+ * A thin wrapper over the preview_promo_code RPC, which the app calls too, so
+ * web and app give ONE answer (team_comms #432/#434). The rules live in that
+ * function and mirror create-purchase-intent; do not re-add checks here, or
+ * the two copies drift again.
  *
- * `tierId` is optional so existing callers keep compiling, but checkout always
- * knows its tier and must pass it: without it a tier-scoped code cannot be
- * judged, and we deliberately let it through here rather than guess, because
- * the server has the final say and the real tier.
+ * It is a preview, not the gate: create-purchase-intent re-checks everything
+ * at payment. It runs on the caller's own session (anon for guests).
+ *
+ * `subtotal` is kept for the existing call site but the RPC prices the order
+ * itself (tier price x quantity), the same way checkout does.
  */
-export async function validatePromoCode(eventId: string, code: string, subtotal: number, tierId?: string | null) {
+export async function validatePromoCode(
+    eventId: string,
+    code: string,
+    subtotal: number,
+    tierId?: string | null,
+    quantity?: number,
+) {
     const supabase = await createClient()
+    const qty = quantity && quantity > 0
+        ? Math.trunc(quantity)
+        : 1
 
-    // 1. Fetch code (we can use our RLS or restricted query)
-    // Using service role might be safer to avoid exposing all columns if public RLS isn't perfect,
-    // but for now standard client is fine if RLS "Public can view active" is set.
-    // Actually, let's use standard client as it allows public read on active codes.
+    const { data, error } = await supabase.rpc('preview_promo_code', {
+        p_event_id: eventId,
+        p_code: code ?? '',
+        p_tier_id: tierId ?? null,
+        p_quantity: qty,
+        p_source: 'web',
+    })
 
-    const { data: promo, error } = await supabase
-        .from('promo_codes')
-        .select('*')
-        .eq('event_id', eventId)
-        .eq('code', code.toUpperCase().trim())
-        .eq('is_active', true)
-        .single()
-
-    if (error || !promo) {
-        return { error: 'Invalid promo code' }
+    if (error || !data) {
+        return { error: 'Could not check this code. Try again.' }
     }
 
-    // 1b. Block app-only codes from web checkout
-    if (promo.app_only) {
-        return { error: 'APP_ONLY', appOnly: true }
-    }
-    if (promo.expires_at && new Date(promo.expires_at) < new Date()) {
-        return { error: 'Promo code has expired' }
-    }
-
-    // 1c. Not started yet. starts_at had never been checked on either side —
-    // a code scheduled for next month discounted from the moment it was saved.
-    if (promo.starts_at && new Date(promo.starts_at) > new Date()) {
-        return { error: 'This promo code is not active yet' }
+    const r = data as {
+        valid: boolean
+        code: string
+        message?: string
+        discount_amount?: number
+        final_subtotal?: number
+        subtotal?: number
     }
 
-    // 3. Check Usage Limit
-    if (promo.usage_limit && promo.usage_count >= promo.usage_limit) {
-        return { error: 'Promo code usage limit reached' }
-    }
-
-    // 3b. Tier scope. NULL / non-array / empty array all mean every tier, so
-    // every code that predates this column behaves exactly as before.
-    //
-    // A scoped code with NO tierId passed falls through to success here. That
-    // is deliberate: the server re-checks against the tier it actually charges
-    // for, so guessing would only produce a wrong answer earlier. Checkout
-    // passes the tier, so in practice the buyer still finds out before paying.
-    const tierScope: unknown = (promo as { tier_ids?: unknown }).tier_ids
-    if (Array.isArray(tierScope) && tierScope.length > 0 && tierId) {
-        if (!tierScope.map(String).includes(String(tierId))) {
-            // Name the tiers it works on — the buyer cannot guess, and the fix
-            // is for them to pick a different ticket.
-            const { data: scopeTiers } = await supabase
-                .from('ticket_tiers')
-                .select('name')
-                .in('id', tierScope.map(String))
-            const names = (scopeTiers ?? []).map((t) => t.name).filter(Boolean)
-            return {
-                error: names.length
-                    ? `This code only applies to: ${names.join(', ')}`
-                    : 'This code does not apply to the ticket you selected',
-                wrongTier: true,
-            }
+    if (!r.valid) {
+        if (r.code === 'PROMO_APP_ONLY') return { error: 'APP_ONLY', appOnly: true }
+        return {
+            error: r.message || 'Invalid promo code',
+            wrongTier: r.code === 'PROMO_WRONG_TIER',
         }
     }
 
-    // 4. Calculate Discount
-    let discountAmount = 0
-    if (promo.discount_type === 'percentage') {
-        discountAmount = (subtotal * promo.discount_amount) / 100
-    } else {
-        discountAmount = promo.discount_amount
-    }
-
-    // Ensure we don't discount more than the subtotal
-    discountAmount = Math.min(discountAmount, subtotal)
-
+    const discountAmount = Number(r.discount_amount) || 0
     return {
         success: true,
-        code: promo.code,
-        discountAmount: discountAmount,
-        finalAmount: subtotal - discountAmount,
-        promoId: promo.id
+        // The normalised code (trimmed, upper-case): checkout sends this one.
+        code: r.code,
+        discountAmount,
+        finalAmount: Number(r.final_subtotal ?? Math.max(subtotal - discountAmount, 0)),
     }
 }
 
